@@ -2,12 +2,8 @@ import React, { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { orderLabels, PortalAuth, portalDb, portalRpc, usePortalSession } from '@textilflow/shared/portal';
 import '@textilflow/shared/portal.css';
-
-type Variant = {
-  variant_id: string; product_name: string; description: string | null; category: string;
-  color: string; size: string; base_price: number; min_quantity: number;
-  max_quantity: number | null; allows_customization: boolean; image_path?: string | null;
-};
+import './client.css';
+import { loadCatalog, type Variant } from './catalog';
 type Line = { variant: Variant; quantity: number };
 type Item = { name: string; color: string; size: string; quantity: number };
 type Quote = {
@@ -104,6 +100,9 @@ function App() {
   const [catalogError, setCatalogError] = useState('');
   const [catalogRefresh, setCatalogRefresh] = useState(0);
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [size, setSize] = useState('');
+  const [sort, setSort] = useState('name');
   const [lines, setLines] = useState<Line[]>([]);
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -114,7 +113,7 @@ function App() {
   useEffect(() => {
     if (!portalDb) return;
     let active = true;
-    portalRpc<Variant[]>('customer_catalog')
+    loadCatalog()
       .then(data => { if (active) { setVariants(data); setCatalogError(''); } })
       .catch(problem => { if (active) setCatalogError(problem.message); });
     return () => { active = false; };
@@ -163,57 +162,116 @@ function App() {
   }
 
   const filter = search.trim().toLocaleLowerCase('es-BO');
-  const visible = variants?.filter(v => [v.product_name, v.color, v.size, v.category]
-    .some(value => value.toLocaleLowerCase('es-BO').includes(filter)));
+  const visible = variants?.filter(v => (!category || v.category === category) && (!size || v.size === size)
+    && [v.product_name, v.color, v.size, v.category].some(value => value.toLocaleLowerCase('es-BO').includes(filter)))
+    .sort((a, b) => sort === 'low' ? a.base_price - b.base_price
+      : sort === 'high' ? b.base_price - a.base_price : a.product_name.localeCompare(b.product_name, 'es'));
+  const categories = [...new Set(variants?.map(v => v.category))];
+  const sizes = [...new Set(variants?.map(v => v.size))];
+  const featured = variants?.find(v => v.image_path);
+  const estimate = lines.reduce((total, line) =>
+    total + (Number.isFinite(line.quantity) ? line.quantity * line.variant.base_price : 0), 0);
 
-  return <main className="portal-shell">
-    <header className="portal-header">
-      <div><p className="portal-kicker">TextilFlow · Portal cliente</p><h1>Prendas a tu medida</h1></div>
+  return <main className="portal-shell client-shell">
+    <a className="client-skip" href="#catalog-title">Ir al contenido</a>
+    <header className="client-header">
+      <button className="client-brand" onClick={() => setSection('catalog')} aria-label="TextilFlow, inicio">
+        <span className="client-mark">TF</span><span>TEXTIL<br />FLOW<small>HECHO PARA TI</small></span>
+      </button>
+      <nav aria-label="Navegación del portal" className="client-nav">
+        <button aria-current={section === 'catalog' ? 'page' : undefined} onClick={() => setSection('catalog')}>Catálogo</button>
+        {session && <button aria-current={section === 'activity' ? 'page' : undefined}
+          onClick={() => setSection('activity')}>Mis cotizaciones y pedidos</button>}
+      </nav>
+      <button className="portal-secondary client-bag" onClick={() => {
+        setSection('catalog');
+        requestAnimationFrame(() => document.getElementById('request-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+      }}>Mi selección <span>{lines.length}</span></button>
       {session ? <button className="portal-secondary" disabled={submitting} onClick={signOut}>Cerrar sesión</button>
         : portalDb && session === null && <button className="portal-secondary"
           onClick={() => setShowLogin(value => !value)}>{showLogin ? 'Ocultar acceso' : 'Acceder'}</button>}
     </header>
-    {!portalDb && <p role="alert" className="portal-error">Configura Supabase en el archivo de entorno para usar el portal.</p>}
-    {showLogin && session === null && <PortalAuth allowSignUp />}
-    {session && <nav aria-label="Navegación del portal" className="portal-actions">
-      <button aria-pressed={section === 'catalog'} onClick={() => setSection('catalog')}>Catálogo</button>
-      <button className="portal-secondary" aria-pressed={section === 'activity'}
-        onClick={() => setSection('activity')}>Mis cotizaciones y pedidos</button>
-    </nav>}
+    {!portalDb && <p role="alert" className="portal-error">El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.</p>}
+    {showLogin && session === null && <div className="client-access"><div>
+      <p className="portal-kicker">Tu espacio TextilFlow</p><h2>Cada idea empieza<br />con una prenda.</h2>
+      <p>Accede para enviar tu selección al taller y seguir tus cotizaciones y pedidos.</p>
+    </div><PortalAuth allowSignUp /></div>}
     {error && <p role="alert" className="portal-error">{error}</p>}
     {message && <p role="status">{message}</p>}
     {session && section === 'activity' ? <CustomerActivity key={session.user.id} onSelectCatalog={() => setSection('catalog')} />
-      : portalDb && <>
-        <section className="portal-stack" aria-labelledby="catalog-title">
-          <h2 id="catalog-title">Catálogo</h2>
-          <label>Buscar prendas<input type="search" value={search} onChange={e => setSearch(e.target.value)} /></label>
+      : <>
+        <section className="client-hero" aria-labelledby="client-title">
+          <div className="client-hero-copy"><p className="portal-kicker">TextilFlow · Colección personalizable</p>
+            <h1 id="client-title">Tu estilo.<br /><em>Tu propia historia.</em></h1>
+            <p>Encuentra tu prenda, elige tu talla y cuéntanos cómo quieres hacerla tuya. Nosotros nos encargamos de darle forma.</p>
+            <a className="client-link-button" href="#catalog-title">Explorar prendas <span aria-hidden="true">↗</span></a>
+            <span className="client-hero-note">De tu selección al taller, en un solo lugar.</span>
+          </div>
+          <div className="client-hero-visual">
+            {featured?.image_path && portalDb ? <img
+              src={portalDb.storage.from('product-images').getPublicUrl(featured.image_path).data.publicUrl}
+              alt={featured.product_name} width={640} height={640} />
+              : <span className="client-monogram" aria-hidden="true">TF</span>}
+            <div className="client-hero-caption"><span>Una base para tus ideas</span><strong>{featured?.product_name ?? 'Prendas con identidad'}</strong></div>
+          </div>
+        </section>
+        <div className="client-steps" aria-label="Cómo solicitar tu prenda">
+          <p><span>01</span> Elige tus prendas</p><p><span>02</span> Cuéntanos tu idea</p><p><span>03</span> Recibe tu cotización</p>
+        </div>
+        <div className="client-shop">
+        <section className="portal-stack client-catalog" aria-labelledby="catalog-title">
+          <div className="client-section-heading"><div><p className="portal-kicker">Encuentra tu próxima prenda</p>
+            <h2 id="catalog-title" tabIndex={-1}>Catálogo</h2></div><span aria-live="polite">{visible ? `${visible.length} variantes` : 'Colección TextilFlow'}</span></div>
+          <div className="client-filters">
+            <label>Buscar prendas<input type="search" placeholder="Nombre, color o talla…" value={search} onChange={e => setSearch(e.target.value)} /></label>
+            <label>Talla<select aria-label="Talla" value={size} onChange={e => setSize(e.target.value)}><option value="">Todas</option>
+              {sizes.map(value => <option key={value}>{value}</option>)}</select></label>
+            <label>Ordenar por<select aria-label="Ordenar por" value={sort} onChange={e => setSort(e.target.value)}>
+              <option value="name">Nombre</option><option value="low">Menor precio</option><option value="high">Mayor precio</option>
+            </select></label>
+          </div>
+          <div className="client-categories" aria-label="Categorías">
+            <button aria-pressed={!category} onClick={() => setCategory('')}>Todas las prendas</button>
+            {categories.map(value => <button key={value} aria-pressed={category === value} onClick={() => setCategory(value)}>{value}</button>)}
+          </div>
           {catalogError ? <div className="portal-actions">
             <p role="alert" className="portal-error">{catalogError}</p>
             <button onClick={() => setCatalogRefresh(value => value + 1)}>Reintentar catálogo</button>
-          </div> : visible === undefined ? <p role="status">Cargando catálogo…</p> : visible.length === 0
-            ? <p className="portal-muted">No encontramos variantes disponibles.</p> : <div className="portal-grid">
-              {visible.map(variant => <article key={variant.variant_id} className="portal-card">
-                {portalDb && variant.image_path && <img className="portal-product-photo"
+          </div> : !portalDb ? null : visible === undefined ? <p role="status">Cargando catálogo…</p> : visible.length === 0
+            ? <div className="client-empty">{variants?.length ? <>
+              <h3>No encontramos prendas para esta selección.</h3><p>Prueba otra categoría, talla o palabra.</p>
+              <button className="portal-secondary" onClick={() => { setSearch(''); setCategory(''); setSize(''); }}>Limpiar filtros</button>
+            </> : <><h3>Estamos preparando nuestra colección.</h3><p>Aún no hay prendas disponibles en el catálogo público.</p>
+              <button className="portal-secondary" onClick={() => setCatalogRefresh(value => value + 1)}>Actualizar catálogo</button></>}</div> : <div className="portal-grid client-products">
+              {visible.map(variant => <article key={variant.variant_id} className="portal-card client-product">
+                <div className="client-product-image">{portalDb && variant.image_path ? <img className="portal-product-photo"
                   src={portalDb.storage.from('product-images').getPublicUrl(variant.image_path).data.publicUrl}
-                  alt={`${variant.product_name} · ${variant.color}`} width={640} height={640} loading="lazy" />}
+                  alt={`${variant.product_name} · ${variant.color}`} width={640} height={640} loading="lazy" />
+                  : <span className="client-no-photo">Fotografía pendiente</span>}
+                  {variant.allows_customization && <span className="client-custom">Personalizable</span>}
+                </div>
+                <div className="client-product-info">
                 <span className="portal-badge">{variant.category}</span>
                 <h3>{variant.product_name}</h3>
                 <p>{variant.color} · {variant.size}</p>
                 {variant.description && <p className="portal-muted">{variant.description}</p>}
-                <p>{amounts.format(variant.base_price)} por unidad · precio de referencia</p>
+                <p className="client-price">{amounts.format(variant.base_price)} <small>/ unidad</small></p>
                 <p className="portal-muted">Mínimo por producto: {variant.min_quantity}
                   {variant.max_quantity !== null && ` · Máximo: ${variant.max_quantity}`}</p>
-                {variant.allows_customization && <p>Admite personalización</p>}
                 <button type="button" disabled={submitting || lines.length >= 30
                   || lines.some(line => line.variant.variant_id === variant.variant_id)}
                   onClick={() => add(variant)}>Agregar a cotización</button>
+                </div>
               </article>)}
             </div>}
         </section>
-        {lines.length > 0 && <section className="portal-card" aria-labelledby="request-title">
-          <h2 id="request-title">Solicitar cotización</h2>
+        <aside className="portal-card client-selection" aria-labelledby="request-title">
+          <p className="portal-kicker">De la idea a la prenda</p>
+          <h2 id="request-title" tabIndex={-1}>Tu selección</h2>
+          {!lines.length ? <div className="client-empty-selection"><span aria-hidden="true">＋</span>
+            <p>Empieza por una prenda que te guste.</p><small>Agrega tallas y cantidades para solicitar una cotización al taller.</small></div> :
           <form onSubmit={requestQuote}>
-            {lines.map(({ variant, quantity }) => <div className="portal-actions" key={variant.variant_id}>
+            {lines.map(({ variant, quantity }) => <div className="client-selected-line" key={variant.variant_id}>
               <label>{variant.product_name} · {variant.color} · {variant.size}
                 <input type="number" min={1} max={100000} step={1} required disabled={submitting}
                   value={Number.isNaN(quantity) ? '' : quantity}
@@ -229,13 +287,17 @@ function App() {
               </button>
             </div>)}
             <label>Notas de personalización o entrega
-              <textarea maxLength={500} disabled={submitting} value={notes} onChange={e => setNotes(e.target.value)} />
+              <textarea maxLength={500} placeholder="Describe el estampado, bordado o detalle que tienes en mente…" disabled={submitting} value={notes} onChange={e => setNotes(e.target.value)} />
             </label>
+            <div className="client-estimate"><span>Importe de referencia</span><strong>{amounts.format(estimate)}</strong></div>
+            <p className="portal-muted">El taller confirmará el precio final con tu personalización y entrega antes de que apruebes la oferta.</p>
             {session ? <button disabled={submitting}>{submitting ? 'Enviando…' : 'Enviar solicitud'}</button>
               : <button type="button" onClick={() => { setShowLogin(true); window.scrollTo(0, 0); }}>Acceder para enviar</button>}
-          </form>
-        </section>}
+          </form>}
+        </aside>
+        </div>
       </>}
+    <footer className="client-footer"><strong>TEXTILFLOW</strong><span>Prendas con identidad. Ideas que toman forma.</span></footer>
   </main>;
 }
 

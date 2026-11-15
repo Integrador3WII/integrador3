@@ -16,7 +16,9 @@ const task = {
 const order = { id, order_number: 'ORD-000042', status: 'confirmed', tasks: [task], latest_quality: null };
 const quote = { id: '', quote_number: 'COT-000042', status: 'submitted', total: null, items: [] };
 const errors = [];
+const jacket = { ...variant, variant_id: randomUUID(), product_name: 'Chaqueta Oliva', category: 'Chaquetas', size: 'L', base_price: 200 };
 let attempt = null;
+let legacyCatalog = false;
 
 function session(email) {
   const user = { id: randomUUID(), email, role: 'authenticated', aud: 'authenticated', app_metadata: {}, user_metadata: {} };
@@ -48,7 +50,20 @@ async function fitViewport(page) {
       const body = request.postDataJSON();
       let data = null;
       if (name === 'token') data = session(body.email);
-      else if (name === 'customer_catalog') data = [variant];
+      else if (name === 'customer_catalog') {
+        if (legacyCatalog) return route.fulfill({ status: 404, json: { code: 'PGRST202' } });
+        data = [variant, jacket];
+      } else if (name === 'product_variants') {
+        const query = new URL(request.url()).searchParams;
+        assert.equal(query.get('status'), 'eq.active');
+        assert.equal(query.get('products.status'), 'eq.active');
+        assert.equal(query.get('products.categories.is_active'), 'eq.true');
+        data = [{
+          id: variant.variant_id, color_name: variant.color, size_code: variant.size, base_price: variant.base_price,
+          products: { name: variant.product_name, categories: { name: variant.category }, min_order_quantity: 1,
+            max_order_quantity: 20, allows_customization: true },
+        }];
+      }
       else if (name === 'customer_request_quote') {
         assert.deepEqual(body.p_lines, [{ variant_id: variant.variant_id, quantity: 2 }]);
         assert.equal(body.p_notes, 'Bordado al frente');
@@ -88,10 +103,22 @@ async function fitViewport(page) {
     const client = await context.newPage();
     client.on('pageerror', error => errors.push(error.message));
     await client.goto('http://127.0.0.1:5175');
+    await client.getByRole('heading', { name: variant.product_name, exact: true }).waitFor();
+    await client.getByRole('button', { name: 'Chaquetas', exact: true }).click();
+    assert.equal(await client.locator('.client-product').count(), 1);
+    await client.getByLabel('Talla', { exact: true }).selectOption('M');
+    await client.getByText('No encontramos prendas para esta selección.').waitFor();
+    await client.getByRole('button', { name: 'Limpiar filtros' }).click();
+    await client.getByLabel('Ordenar por').selectOption('high');
+    assert.equal(await client.locator('.client-product h3').first().textContent(), jacket.product_name);
+    await client.getByLabel('Buscar prendas').fill('algodón');
+    assert.equal(await client.locator('.client-product').count(), 1);
     await client.getByRole('button', { name: 'Agregar a cotización' }).click();
+    await client.getByRole('button', { name: 'Mi selección 1' }).click();
     await client.getByRole('button', { name: 'Acceder para enviar' }).click();
     await login(client, 'cliente@example.test');
     await client.getByRole('spinbutton').fill('2');
+    assert.match(await client.locator('.client-estimate strong').textContent(), /90/);
     await client.getByLabel('Notas de personalización o entrega').fill('Bordado al frente');
     await client.getByRole('button', { name: 'Enviar solicitud' }).click();
     await client.getByRole('alert').filter({ hasText: 'No se pudo completar' }).waitFor();
@@ -118,6 +145,10 @@ async function fitViewport(page) {
     await staff.getByRole('button', { name: 'Marcar como entregado' }).click();
     await staff.getByText('No hay pedidos en esta página.').waitFor();
     await fitViewport(staff);
+    legacyCatalog = true;
+    await client.reload();
+    await client.getByRole('heading', { name: variant.product_name, exact: true }).waitFor();
+    assert.equal(await client.locator('.client-product').count(), 1);
     assert.deepEqual(errors, []);
     console.log('Portales verificados en Edge: solicitud, reintento, oferta, tareas, calidad y entrega.');
   } finally {
