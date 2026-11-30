@@ -35,6 +35,7 @@ const movement = { id: 'm1', operation_id: 'o1', product_variant_id: 'v1', movem
       else if (pathname.endsWith('/products')) data = [product];
       else if (pathname.endsWith('/product_variants')) data = [variant];
       else if (pathname.endsWith('/inventory_movements')) data = [movement];
+      else if (pathname.endsWith('/profiles')) data = [{ role: 'admin', is_active: true, is_superadmin: true }];
       else if (pathname.endsWith('/auth/v1/user')) data = { id: 'visual-admin', email: 'visual@example.test' };
       else { errors.push(`Unexpected intercepted request ${request.method()} ${pathname}`); return route.fulfill({ status: 400, json: { error: 'Unexpected visual fixture request' } }); }
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'content-range': '0-0/1', 'access-control-expose-headers': 'content-range' }, body: JSON.stringify(data) });
@@ -42,6 +43,7 @@ const movement = { id: 'm1', operation_id: 'o1', product_variant_id: 'v1', movem
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.getByText('Superadministrador', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Catálogo', exact: true }).click();
     await page.getByText(product.name, { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'Desktop horizontal overflow');
