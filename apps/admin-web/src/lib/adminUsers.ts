@@ -2,6 +2,17 @@ import { supabase } from './supabase';
 
 export type AppRole = 'admin' | 'operator' | 'customer';
 
+export const roleLabel: Record<AppRole, string> = { admin: 'Administrador', operator: 'Operador', customer: 'Cliente' };
+
+export type AccountAccess = { role: AppRole; is_active: boolean; is_superadmin: boolean };
+
+export async function getAccountAccess(id: string): Promise<AccountAccess | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.from('profiles').select('role,is_active,is_superadmin').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data as AccountAccess | null;
+}
+
 export type ManagedUser = {
   id: string;
   email: string;
@@ -9,6 +20,7 @@ export type ManagedUser = {
   phone: string | null;
   role: AppRole;
   is_active: boolean;
+  is_superadmin?: boolean;
   created_at: string;
   updated_at: string;
 };
