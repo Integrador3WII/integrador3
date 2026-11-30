@@ -6,6 +6,7 @@ type Action = 'list' | 'create' | 'update' | 'deactivate';
 
 const allowedOrigins = new Set(['http://127.0.0.1:5173', 'http://localhost:5173']);
 const roles = new Set<AppRole>(['admin', 'operator', 'customer']);
+const profileColumns = 'id, full_name, phone, role, is_active, is_superadmin, created_at, updated_at';
 
 function corsHeaders(request: Request) {
   const origin = request.headers.get('origin') ?? '';
@@ -77,7 +78,7 @@ Deno.serve(async (request) => {
 
   const { data: callerProfile, error: callerError } = await admin
     .from('profiles')
-    .select('role, is_active')
+    .select('role, is_active, is_superadmin')
     .eq('id', authData.user.id)
     .single();
 
@@ -101,7 +102,7 @@ Deno.serve(async (request) => {
     if (action === 'list') {
       const { data, error } = await admin
         .from('profiles')
-        .select('id, full_name, phone, role, is_active, created_at, updated_at')
+        .select(profileColumns)
         .order('created_at', { ascending: false });
       if (error) throw error;
 
@@ -125,6 +126,9 @@ Deno.serve(async (request) => {
       const email = emailFrom(input.email);
       const password = passwordFrom(input.password, true)!;
       const role = roleFrom(input.role);
+      if (role === 'admin' && !callerProfile.is_superadmin) {
+        return respond(request, 403, { error: 'Se requiere superadministración para crear cuentas administradoras.' });
+      }
       const phone = optionalString(input.phone, 'teléfono', 30);
 
       const { data: created, error: createError } = await admin.auth.admin.createUser({
@@ -139,7 +143,7 @@ Deno.serve(async (request) => {
         .from('profiles')
         .update({ full_name: fullName, phone, role, is_active: true })
         .eq('id', created.user.id)
-        .select('id, full_name, phone, role, is_active, created_at, updated_at')
+        .select(profileColumns)
         .single();
       if (profileError) {
         await admin.auth.admin.deleteUser(created.user.id);
@@ -150,13 +154,20 @@ Deno.serve(async (request) => {
 
     const { data: target, error: targetError } = await admin
       .from('profiles')
-      .select('id, role, is_active')
+      .select('id, role, is_active, is_superadmin')
       .eq('id', userId)
       .single();
     if (targetError || !target) return respond(request, 404, { error: 'Usuario no encontrado.' });
 
     const requestedRole = input.role === undefined ? target.role as AppRole : roleFrom(input.role);
     const requestedActive = action === 'deactivate' ? false : input.is_active === undefined ? target.is_active : Boolean(input.is_active);
+    const isOwnAccount = userId === authData.user.id;
+    if ((target.role === 'admin' || requestedRole === 'admin') && !isOwnAccount && !callerProfile.is_superadmin) {
+      return respond(request, 403, { error: 'Se requiere superadministración para gestionar otras cuentas administradoras.' });
+    }
+    if (target.is_superadmin && (!isOwnAccount || requestedRole !== 'admin' || !requestedActive)) {
+      return respond(request, 403, { error: 'La cuenta de superadministración está protegida.' });
+    }
     if (userId === authData.user.id && (requestedRole !== 'admin' || !requestedActive)) {
       return respond(request, 400, { error: 'No puedes quitarte permisos ni desactivar tu propia cuenta.' });
     }
@@ -189,7 +200,7 @@ Deno.serve(async (request) => {
       .from('profiles')
       .update(update)
       .eq('id', userId)
-      .select('id, full_name, phone, role, is_active, created_at, updated_at')
+      .select(profileColumns)
       .single();
     if (updateError) throw updateError;
 

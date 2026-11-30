@@ -35,6 +35,7 @@ let history=[];
       else if(p.endsWith('/v_quote_item_pricing'))data=[{id:'qi',quantity:2,unit_price:50,customization_total:0,line_total:100}];
       else if(p.endsWith('/v_quote_totals'))data={id:qid,subtotal:100,shipping_amount:10,discount_amount:0,total:110};
       else if(p.endsWith('/quote_status_history'))data=[];
+      else if(p.endsWith('/profiles'))data=[{role:'admin',is_active:true,is_superadmin:false}];
       else if(p.endsWith('/auth/v1/user'))data={id:'visual-admin',email:'visual@example.test'};
       else{errors.push(`Unexpected ${p}`);return route.fulfill({status:400,json:{message:'Unexpected fixture'}});}
       await route.fulfill({status:200,contentType:'application/json',headers:{'content-range':`0-1/${Array.isArray(data)?data.length:1}`,'access-control-expose-headers':'content-range'},body:JSON.stringify(data)});
