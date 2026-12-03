@@ -1,0 +1,82 @@
+
+name: CI Mobile - TextilFlow
+
+on:
+  push:
+    branches:
+      - 'codex/**'
+      - develop
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-validation:
+    name: Validacion Mobile Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Verificar versiones
+        run: |
+          node --version
+          npm --version
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Validar TypeScript
+        run: npm run typecheck --workspace apps/mobile
+
+      - name: Ejecutar pruebas Jest
+        run: npm test --workspace apps/mobile
+
+      - name: Verificar Expo Doctor
+        working-directory: apps/mobile
+        run: npx expo-doctor@latest
+
+      - name: Generar bundle Android
+        run: npm run build --workspace apps/mobile
+
+      - name: Publicar bundle como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-mobile-android
+          path: apps/mobile/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Resultado
+        run: echo "CI Mobile TextilFlow completado correctamente"

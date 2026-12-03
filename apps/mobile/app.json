@@ -1,0 +1,41 @@
+{
+  "expo": {
+    "name": "TextilFlow",
+    "slug": "textilflow-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "textilflow",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.textilflow.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundColor": "#F3F5EF"
+      },
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "web": {
+      "bundler": "metro",
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "TextilFlow necesita acceder a la cámara para escanear códigos QR.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TextilFlow necesita acceder a tus imágenes para registrar evidencias de calidad.",
+          "cameraPermission": "TextilFlow necesita acceder a la cámara para capturar evidencias.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}
