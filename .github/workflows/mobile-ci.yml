@@ -3,7 +3,6 @@ name: CI Mobile - TextilFlow
 on:
   push:
     branches:
-      - 'codex/**'
       - 'feature/**'
       - develop
     paths:
