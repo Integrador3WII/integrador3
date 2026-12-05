@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - 'codex/**'
+      - 'feature/**'
       - develop
     paths:
       - 'apps/mobile/**'
