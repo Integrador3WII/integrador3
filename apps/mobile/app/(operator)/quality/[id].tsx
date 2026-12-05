@@ -1,3 +1,6 @@
+import { validateQualityEvidence } from '../../../src/services/quality-evidence-validation.service';
+import { validateTaskInspection } from '../../../src/services/operator-validation.service';
+import { getTaskStatusLabel } from '../../../src/services/task-display.service';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../../src/navigation/routes';
 
 
@@ -119,8 +122,7 @@ export default function QualityScreen() {
 
   // ESTADOS DEL FORMULARIO
 
-  const [result, setResult] =
-    useState<QualityResult | null>(null);
+  const result: QualityResult = 'pending';
 
   const [observation, setObservation] =
     useState('');
@@ -258,15 +260,6 @@ export default function QualityScreen() {
     router.replace(TEXTILFLOW_ROUTES.tasks);
   }
 
-  // SELECCIONAR RESULTADO
-
-  function selectResult(
-    value: QualityResult
-  ) {
-    setResult(value);
-    setError('');
-  }
-
   // VALIDAR FORMULARIO
 
   function validateForm(): boolean {
@@ -288,22 +281,12 @@ export default function QualityScreen() {
       return false;
     }
 
-    if (!result) {
+    if (inspections.some(
+      item => item.result === 'pending'
+    )) {
       setError(
-        'Selecciona el resultado de la inspección.'
+        'Ya existe una inspección pendiente de autorización.'
       );
-
-      return false;
-    }
-
-    if (
-      result === 'rejected' &&
-      !observation.trim()
-    ) {
-      setError(
-        'Debes indicar el motivo del rechazo.'
-      );
-
       return false;
     }
 
@@ -371,8 +354,7 @@ export default function QualityScreen() {
     if (
       isSaving ||
       submittingRef.current ||
-      evidenceBusyRef.current ||
-      !result
+      evidenceBusyRef.current
     ) {
       return;
     }
@@ -386,6 +368,38 @@ export default function QualityScreen() {
     submittingRef.current = true;
 
     try {
+
+      const remoteTask = getTask(id);
+
+      if (remoteTask?.source === 'remote') {
+
+        const validationMessage =
+          await validateTaskInspection(
+            remoteTask.operatorId,
+            remoteTask,
+            observation.trim()
+          );
+
+        const validatedCount =
+          await validateQualityEvidence(
+            remoteTask.operatorId,
+            remoteTask,
+            [...evidenceRef.current]
+          );
+
+        if (mountedRef.current) {
+          setError(
+            validationMessage +
+            ' Fotografías validadas: ' +
+            validatedCount +
+            '. No se almacenaron archivos ni inspecciones.'
+          );
+        } else {
+          await discardDraftEvidence();
+        }
+
+        return;
+      }
 
       const inspection =
         await submitInspection(
@@ -528,7 +542,10 @@ export default function QualityScreen() {
 
   const canInspect =
     task.status === 'review' &&
-    !savedInspection;
+    !savedInspection &&
+    !inspections.some(
+      item => item.result === 'pending'
+    );
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -633,7 +650,7 @@ export default function QualityScreen() {
                 />
 
                 <Text style={styles.heroStatusText}>
-                  {STATUS_LABELS[task.status]}
+                  {getTaskStatusLabel(task)}
                 </Text>
               </View>
 
@@ -658,45 +675,26 @@ export default function QualityScreen() {
           {/* INSPECCIÓN GUARDADA */}
 
           {savedInspection && (
-            <View
-              style={[
-                styles.feedback,
-                savedInspection.result ===
-                  'approved'
-                  ? styles.successFeedback
-                  : styles.rejectedFeedback,
-              ]}
-            >
-
-              {savedInspection.result ===
-              'approved' ? (
-                <CheckCircle2
-                  size={28}
-                  color={C.success}
-                />
-              ) : (
-                <XCircle
-                  size={28}
-                  color={C.danger}
-                />
-              )}
+            <View style={[
+              styles.feedback,
+              styles.successFeedback,
+            ]}>
+              <CheckCircle2
+                size={28}
+                color={C.success}
+              />
 
               <View style={{ flex: 1 }}>
                 <Text style={styles.feedbackTitle}>
-                  {savedInspection.result ===
-                  'approved'
-                    ? 'Pedido aprobado correctamente'
-                    : 'Rechazo registrado correctamente'}
+                  Inspección registrada
                 </Text>
 
                 <Text style={styles.description}>
-                  {savedInspection.result ===
-                  'approved'
-                    ? 'El pedido ha sido finalizado.'
-                    : 'El pedido regresó a producción para su corrección.'}
+                  Guardada localmente. Pendiente de
+                  autorización administrativa.
+                  El pedido permanece en revisión.
                 </Text>
               </View>
-
             </View>
           )}
 
@@ -708,120 +706,19 @@ export default function QualityScreen() {
               <View style={styles.card}>
 
                 <Text style={styles.sectionTitle}>
-                  Resultado de inspección
+                  Inspección de calidad
                 </Text>
 
                 <Text style={styles.description}>
-                  Selecciona el resultado de
-                  la evaluación del pedido.
+                  Registra las observaciones y fotografías.
+                  La aprobación o el rechazo corresponde
+                  exclusivamente al administrador.
                 </Text>
-
-                <View style={styles.options}>
-
-                  {/* APROBADO */}
-
-                  <Pressable
-                    disabled={formBusy}
-                    onPress={() =>
-                      selectResult('approved')
-                    }
-                    accessibilityRole="radio"
-                    accessibilityState={{
-                      checked:
-                        result === 'approved',
-                    }}
-                    style={[
-                      styles.option,
-                      result === 'approved' &&
-                        styles.approvedOption,
-                    ]}
-                  >
-
-                    <CheckCircle2
-                      size={34}
-                      color={C.success}
-                    />
-
-                    <Text style={styles.optionTitle}>
-                      Aprobado
-                    </Text>
-
-                    <Text style={styles.optionDescription}>
-                      Cumple los requisitos
-                    </Text>
-
-                    <View
-                      style={[
-                        styles.radio,
-                        result === 'approved' &&
-                          styles.radioSelected,
-                      ]}
-                    >
-                      {result === 'approved' && (
-                        <View
-                          style={styles.radioDot}
-                        />
-                      )}
-                    </View>
-
-                  </Pressable>
-
-                  {/* RECHAZADO */}
-
-                  <Pressable
-                    disabled={formBusy}
-                    onPress={() =>
-                      selectResult('rejected')
-                    }
-                    accessibilityRole="radio"
-                    accessibilityState={{
-                      checked:
-                        result === 'rejected',
-                    }}
-                    style={[
-                      styles.option,
-                      result === 'rejected' &&
-                        styles.rejectedOption,
-                    ]}
-                  >
-
-                    <XCircle
-                      size={34}
-                      color={C.danger}
-                    />
-
-                    <Text style={styles.optionTitle}>
-                      Rechazado
-                    </Text>
-
-                    <Text style={styles.optionDescription}>
-                      Requiere correcciones
-                    </Text>
-
-                    <View
-                      style={[
-                        styles.radio,
-                        result === 'rejected' &&
-                          styles.radioRejected,
-                      ]}
-                    >
-                      {result === 'rejected' && (
-                        <View
-                          style={styles.radioDangerDot}
-                        />
-                      )}
-                    </View>
-
-                  </Pressable>
-
-                </View>
 
                 {/* OBSERVACIONES */}
 
                 <Text style={styles.label}>
-                  {result === 'rejected'
-                    ? 'Motivo del rechazo *'
-                    : 'Observaciones (opcional)'}
+                  Observaciones (opcional)
                 </Text>
 
                 <TextInput
@@ -837,11 +734,7 @@ export default function QualityScreen() {
                     MAX_QUALITY_OBSERVATION
                   }
                   textAlignVertical="top"
-                  placeholder={
-                    result === 'rejected'
-                      ? 'Describe los defectos encontrados...'
-                      : 'Describe el resultado de la inspección...'
-                  }
+                  placeholder="Describe los acabados, defectos u observaciones..."
                   placeholderTextColor="#89958D"
                   style={styles.textarea}
                 />
@@ -869,39 +762,23 @@ export default function QualityScreen() {
 
               </View>
 
-              {/* INFORMACIÓN DEL RESULTADO */}
+              <View style={[
+                styles.feedback,
+                styles.warningFeedback,
+              ]}>
+                <Clock size={25} color={C.primary} />
 
-              {result && (
-                <View
-                  style={[
-                    styles.feedback,
-                    result === 'approved'
-                      ? styles.successFeedback
-                      : styles.warningFeedback,
-                  ]}
-                >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.feedbackTitle}>
+                    Autorización administrativa
+                  </Text>
 
-                  <ShieldCheck
-                    size={25}
-                    color={C.primary}
-                  />
-
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.feedbackTitle}>
-                      {result === 'approved'
-                        ? 'Finalización del pedido'
-                        : 'Corrección del pedido'}
-                    </Text>
-
-                    <Text style={styles.description}>
-                      {result === 'approved'
-                        ? 'El pedido pasará a Finalizado después de registrar la aprobación.'
-                        : 'El pedido regresará a producción para corregir los defectos encontrados.'}
-                    </Text>
-                  </View>
-
+                  <Text style={styles.description}>
+                    La inspección se guardará como pendiente.
+                    No finalizará automáticamente el pedido.
+                  </Text>
                 </View>
-              )}
+              </View>
 
               {/* ERRORES */}
 
@@ -950,7 +827,7 @@ export default function QualityScreen() {
                 <Text style={styles.primaryText}>
                   {isSaving
                     ? 'Guardando inspección...'
-                    : 'Registrar inspección'}
+                    : 'Registrar inspección pendiente'}
                 </Text>
 
                 {!isSaving && (
@@ -981,13 +858,19 @@ export default function QualityScreen() {
 
               <View style={{ flex: 1 }}>
                 <Text style={styles.feedbackTitle}>
-                  Inspección no disponible
+                  {inspections.some(
+                    item => item.result === 'pending'
+                  )
+                    ? 'Pendiente de autorización'
+                    : 'Inspección no disponible'}
                 </Text>
 
                 <Text style={styles.description}>
-                  Solo se pueden registrar
-                  inspecciones cuando el pedido
-                  está en revisión.
+                  {inspections.some(
+                    item => item.result === 'pending'
+                  )
+                    ? 'Ya existe una inspección pendiente.'
+                    : 'El pedido debe estar en revisión.'}
                 </Text>
               </View>
             </View>
@@ -1100,26 +983,8 @@ export default function QualityScreen() {
 
             </View>
 
-            <View
-              style={[
-                styles.modalIcon,
-                result === 'rejected' &&
-                  styles.rejectedOption,
-              ]}
-            >
-
-              {result === 'approved' ? (
-                <CheckCircle2
-                  size={42}
-                  color={C.success}
-                />
-              ) : (
-                <XCircle
-                  size={42}
-                  color={C.danger}
-                />
-              )}
-
+            <View style={styles.modalIcon}>
+              <Clock size={42} color={C.primary} />
             </View>
 
             <View style={styles.evidenceCount}>
@@ -1136,15 +1001,12 @@ export default function QualityScreen() {
             </View>
 
             <Text style={styles.modalTitle}>
-              {result === 'approved'
-                ? '¿Aprobar este pedido?'
-                : '¿Rechazar este pedido?'}
+              ¿Registrar esta inspección?
             </Text>
 
             <Text style={styles.centerText}>
-              {result === 'approved'
-                ? 'Se registrará la inspección y el pedido quedará finalizado.'
-                : 'Se registrará el motivo del rechazo y el pedido regresará a producción.'}
+              Se guardarán las observaciones y evidencias
+              como pendientes de autorización.
             </Text>
 
             <Pressable
@@ -1154,14 +1016,10 @@ export default function QualityScreen() {
               }
               style={[
                 styles.primaryButton,
-                result === 'rejected' &&
-                  styles.dangerButton,
               ]}
             >
               <Text style={styles.primaryText}>
-                {result === 'approved'
-                  ? 'Confirmar aprobación'
-                  : 'Confirmar rechazo'}
+                Confirmar inspección
               </Text>
             </Pressable>
 
@@ -1194,6 +1052,9 @@ function InspectionCard({
   const approved =
     inspection.result === 'approved';
 
+  const pending =
+    inspection.result === 'pending';
+
   return (
     <View style={styles.inspectionCard}>
 
@@ -1203,13 +1064,17 @@ function InspectionCard({
           style={[
             styles.inspectionIcon,
             {
-              backgroundColor: approved
-                ? C.green
-                : C.dangerLight,
+              backgroundColor: pending
+                ? C.warning
+                : approved
+                  ? C.green
+                  : C.dangerLight,
             },
           ]}
         >
-          {approved ? (
+          {pending ? (
+            <Clock size={23} color={C.primary} />
+          ) : approved ? (
             <CheckCircle2
               size={23}
               color={C.success}
@@ -1225,9 +1090,11 @@ function InspectionCard({
         <View style={{ flex: 1 }}>
 
           <Text style={styles.optionTitle}>
-            {approved
-              ? 'Inspección aprobada'
-              : 'Inspección rechazada'}
+            {pending
+              ? 'Pendiente de autorización'
+              : approved
+                ? 'Inspección aprobada'
+                : 'Inspección rechazada'}
           </Text>
 
           <Text style={styles.smallText}>

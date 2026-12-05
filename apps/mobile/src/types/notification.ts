@@ -1,11 +1,11 @@
-
 export type NotificationType =
   | 'task_assigned'
   | 'task_started'
   | 'task_review'
   | 'task_completed'
   | 'quality_approved'
-  | 'quality_rejected';
+  | 'quality_rejected'
+  | 'remote_notice';
 
 export type NotificationFilter =
   | 'all'
@@ -41,6 +41,14 @@ export interface OperatorNotification {
   isRead: boolean;
 
   readAt: string | null;
+
+  source?: 'demo' | 'remote';
+
+  remoteType?: string;
+
+  orderId?: string | null;
+
+  quoteId?: string | null;
 }
 
 export interface NotificationInput {
@@ -93,6 +101,9 @@ export const NOTIFICATION_LABELS:
 
   quality_rejected:
     'Corrección requerida',
+
+  remote_notice:
+    'Notificación del sistema',
 };
 
 export const NOTIFICATION_FILTER_LABELS:

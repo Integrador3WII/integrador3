@@ -1,3 +1,4 @@
+import { isApiMode } from '../../src/config/api.config';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
 
 
@@ -352,7 +353,9 @@ export default function NotificationsScreen() {
 
       case 'unread':
 
-        return 'Estás al día';
+        return isApiMode && unreadCount > 0
+          ? 'Sin avisos recientes pendientes'
+          : 'Estás al día';
 
       case 'read':
 
@@ -370,7 +373,9 @@ export default function NotificationsScreen() {
 
       case 'unread':
 
-        return 'Has leído todas tus notificaciones. Las nuevas actualizaciones aparecerán aquí.';
+        return isApiMode && unreadCount > 0
+          ? 'Existen avisos sin leer fuera del listado reciente.'
+          : 'Has leído todas tus notificaciones. Las nuevas actualizaciones aparecerán aquí.';
 
       case 'read':
 
@@ -555,21 +560,21 @@ export default function NotificationsScreen() {
             <View style={styles.statsRow}>
 
               <StatItem
-                label="Totales"
+                label={isApiMode ? "Recientes" : "Totales"}
                 value={summary.total}
               />
 
               <View style={styles.statDivider} />
 
               <StatItem
-                label="Sin leer"
+                label={isApiMode ? "Sin leer (lista)" : "Sin leer"}
                 value={summary.unread}
               />
 
               <View style={styles.statDivider} />
 
               <StatItem
-                label="Leídas"
+                label={isApiMode ? "Leídas (lista)" : "Leídas"}
                 value={summary.read}
               />
 
@@ -919,8 +924,9 @@ export default function NotificationsScreen() {
             />
 
             <Text style={styles.infoText}>
-              Los avisos corresponden únicamente
-              a tus pedidos y actividades de producción.
+              {isApiMode
+                ? 'Se muestran hasta 100 avisos recientes. El contador principal incluye todos los avisos sin leer. Las acciones de lectura son de validación y no guardan cambios.'
+                : 'Los avisos corresponden únicamente a tus pedidos y actividades de producción.'}
             </Text>
 
           </View>

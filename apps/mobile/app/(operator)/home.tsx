@@ -1,3 +1,12 @@
+import { getTaskStatistics } from '../../src/services/task-statistics.service';
+import { isApiMode } from '../../src/config/api.config';
+
+
+
+
+
+
+
 import ResponsiveGrid from '../../src/components/ui/ResponsiveGrid';
 
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
@@ -129,21 +138,12 @@ export default function HomeScreen() {
     (task) => task.operatorId === operator?.id
   );
 
-  const pending = assignedTasks.filter(
-    (task) => task.status === 'pending'
-  ).length;
-
-  const production = assignedTasks.filter(
-    (task) => task.status === 'production'
-  ).length;
-
-  const review = assignedTasks.filter(
-    (task) => task.status === 'review'
-  ).length;
-
-  const completed = assignedTasks.filter(
-    (task) => task.status === 'completed'
-  ).length;
+  const {
+    pending,
+    production,
+    review,
+    completed,
+  } = getTaskStatistics(assignedTasks);
 
   const remaining =
     assignedTasks.length - completed;
@@ -343,7 +343,41 @@ export default function HomeScreen() {
 
           </View>
 
-          {/* TARJETA PRINCIPAL */}
+          {isApiMode && (
+    <View style={{
+      backgroundColor: '#D8E8CE',
+      borderRadius: 16,
+      padding: 15,
+      gap: 5,
+    }}>
+      <Text style={{
+        color: C.primary,
+        fontFamily: F.bold,
+        fontSize: 14,
+      }}>
+        Conectado a TextilFlow
+      </Text>
+
+      <Text style={styles.description}>
+        Versión de pruebas · Solo consulta
+      </Text>
+
+      <Pressable
+        disabled={tasksLoading}
+        onPress={() => void reloadTasks()}
+      >
+        <Text style={{
+          color: C.primary,
+          fontFamily: F.bold,
+          paddingVertical: 8,
+        }}>
+          Actualizar información
+        </Text>
+      </Pressable>
+    </View>
+  )}
+
+  {/* TARJETA PRINCIPAL */}
 
           <View style={styles.hero}>
 

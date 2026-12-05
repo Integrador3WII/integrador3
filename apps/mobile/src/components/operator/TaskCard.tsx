@@ -1,3 +1,4 @@
+import { REMOTE_STATUS_LABELS } from '../../adapters/remote-task.adapter';
 
 import {
   View,
@@ -102,13 +103,30 @@ export default function TaskCard({
   onPress,
 }: Props) {
 
-  const status = STATUS[task.status] ?? {
+  const status = task.remoteStatus
+    ? {
+        label: REMOTE_STATUS_LABELS[task.remoteStatus],
+        background: task.remoteStatus === 'blocked'
+          ? '#FCE8E6'
+          : '#D8E8CE',
+        color: task.remoteStatus === 'blocked'
+          ? '#A64E45'
+          : '#1D4352',
+      }
+    : STATUS[task.status] ?? {
     label: task.status,
     background: '#EEEFE6',
     color: '#65736F',
   };
 
-  const priority = PRIORITIES[task.priority] ?? {
+  const priority = task.source === 'remote'
+    ? {
+        label: task.remotePriority !== undefined
+          ? String(task.remotePriority)
+          : 'No disponible',
+        color: '#65736F',
+      }
+    : PRIORITIES[task.priority] ?? {
     label: task.priority,
     color: '#65736F',
   };
@@ -118,7 +136,9 @@ export default function TaskCard({
   // ========================================
 
   const GarmentIcon =
-    task.garment === 'bag'
+    task.source === 'remote'
+      ? Package
+      : task.garment === 'bag'
       ? ShoppingBag
       : task.garment === 'hoodie'
         ? Package

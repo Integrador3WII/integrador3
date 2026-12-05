@@ -137,11 +137,7 @@ export default function OperatorNav({
 
             onPress={() => {
 
-              if (!selected) {
-
-                onChange(tab.id);
-
-              }
+              onChange(tab.id);
 
             }}
 

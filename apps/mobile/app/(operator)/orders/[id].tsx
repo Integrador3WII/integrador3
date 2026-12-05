@@ -1,3 +1,6 @@
+import RemoteOrderHistory from '../../../src/components/operator/RemoteOrderHistory';
+import { validateTaskProgress } from '../../../src/services/operator-validation.service';
+import { getTaskStatusLabel } from '../../../src/services/task-display.service';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../../src/navigation/routes';
 
 
@@ -236,6 +239,17 @@ export default function OrderDetailScreen() {
     setSuccess('');
 
     try {
+      if (currentTask.source === 'remote') {
+        const validationMessage =
+          await validateTaskProgress(
+            currentTask.operatorId,
+            currentTask
+          );
+
+        setSuccess(validationMessage);
+        return;
+      }
+
       await updateStatus(
         currentTask.id,
         nextStatus,
@@ -328,9 +342,7 @@ export default function OrderDetailScreen() {
 
               <View style={styles.statusBadge}>
                 <Text style={styles.badgeText}>
-                  {STATUS_LABELS[
-                    currentTask.status
-                  ]}
+                  {getTaskStatusLabel(currentTask)}
                 </Text>
               </View>
 
@@ -709,13 +721,26 @@ export default function OrderDetailScreen() {
             />
 
             <Text style={styles.sectionTitle}>
-              Historial de actividad
+              {currentTask.source === 'remote' ? 'Actividad del pedido' : 'Historial de actividad'}
             </Text>
           </View>
 
           <View style={styles.card}>
 
-            {history.length === 0 ? (
+            {currentTask.source === 'remote' ? (
+              currentTask.orderId ? (
+                <RemoteOrderHistory
+                  key={currentTask.id}
+                  operatorId={currentTask.operatorId}
+                  taskId={currentTask.id}
+                  orderId={currentTask.orderId}
+                />
+              ) : (
+                <Text>
+                  Identificador de pedido no disponible.
+                </Text>
+              )
+            ) : history.length === 0 ? (
               <Text style={styles.description}>
                 Todavía no existen cambios
                 registrados.

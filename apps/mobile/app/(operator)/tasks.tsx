@@ -1,3 +1,4 @@
+import { matchesTaskFilter } from '../../src/services/task-filter.service';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
 
 import { getInitials } from '../../src/utils/getInitials';
@@ -175,19 +176,19 @@ export default function TasksScreen() {
       all: assignedTasks.length,
 
       pending: assignedTasks.filter(
-        (task) => task.status === 'pending'
+        (task) => matchesTaskFilter(task, 'pending')
       ).length,
 
       production: assignedTasks.filter(
-        (task) => task.status === 'production'
+        (task) => matchesTaskFilter(task, 'production')
       ).length,
 
       review: assignedTasks.filter(
-        (task) => task.status === 'review'
+        (task) => matchesTaskFilter(task, 'review')
       ).length,
 
       completed: assignedTasks.filter(
-        (task) => task.status === 'completed'
+        (task) => matchesTaskFilter(task, 'completed')
       ).length,
     };
   }, [assignedTasks]);
@@ -202,7 +203,7 @@ export default function TasksScreen() {
     return assignedTasks.filter((task) => {
       const matchesFilter =
         filter === 'all' ||
-        task.status === filter;
+        matchesTaskFilter(task, filter);
 
       const matchesSearch =
         query === '' ||

@@ -10,6 +10,7 @@ import {
 
 import {
   ShieldCheck,
+  Clock3,
   AlertCircle,
   CalendarDays,
   User,
@@ -98,6 +99,12 @@ export default function InspectionCard({
   const approved =
     inspection.result === 'approved';
 
+  const pending =
+    inspection.result === 'pending';
+
+  const rejected =
+    inspection.result === 'rejected';
+
   const evidence =
     inspection.evidence ?? [];
 
@@ -105,19 +112,25 @@ export default function InspectionCard({
     evidence.length;
 
   const ResultIcon =
-    approved
-      ? ShieldCheck
-      : AlertCircle;
+    pending
+      ? Clock3
+      : approved
+        ? ShieldCheck
+        : AlertCircle;
 
   const resultColor =
-    approved
-      ? C.success
-      : C.danger;
+    pending
+      ? C.primary
+      : approved
+        ? C.success
+        : C.danger;
 
   const resultBackground =
-    approved
-      ? C.green
-      : C.dangerLight;
+    pending
+      ? C.blue
+      : approved
+        ? C.green
+        : C.dangerLight;
 
   return (
 
@@ -155,9 +168,11 @@ export default function InspectionCard({
 
           <Text style={styles.title}>
 
-            {approved
-              ? 'Inspección aprobada'
-              : 'Inspección rechazada'}
+            {pending
+              ? 'Inspección registrada'
+              : approved
+                ? 'Inspección aprobada'
+                : 'Inspección rechazada'}
 
           </Text>
 
@@ -183,9 +198,11 @@ export default function InspectionCard({
               ]}
             >
 
-              {approved
-                ? 'Aprobado'
-                : 'Rechazado'}
+              {pending
+                ? 'Pendiente de autorización'
+                : approved
+                  ? 'Aprobado'
+                  : 'Rechazado'}
 
             </Text>
 
@@ -307,9 +324,9 @@ export default function InspectionCard({
 
               <Text style={styles.observationTitle}>
 
-                {approved
-                  ? 'Observaciones'
-                  : 'Motivo del rechazo'}
+                {rejected
+                  ? 'Motivo del rechazo'
+                  : 'Observaciones'}
 
               </Text>
 

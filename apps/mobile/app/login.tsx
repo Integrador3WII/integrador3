@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 
 import {
   View,
@@ -45,22 +45,43 @@ import {
   LOGIN_FONTS as F,
 } from '../src/constants/loginTheme';
 
+// ==========================================
+// TEXTILFLOW - AUTENTICACIÓN Y REGISTRO
+// ==========================================
+
 export default function LoginScreen() {
+
   const { height } = useWindowDimensions();
+
+  // ========================================
+  // CONTEXTO DE AUTENTICACIÓN
+  // ========================================
 
   const {
     login,
+    register,
     isAuthenticated,
     isLoading,
   } = useAuth();
 
-  const [email, setEmail] = useState(
-    DEMO_CREDENTIALS.email
-  );
+  // ========================================
+  // ESTADOS DEL FORMULARIO
+  // ========================================
 
-  const [password, setPassword] = useState(
-    DEMO_CREDENTIALS.password
-  );
+  const [registerMode, setRegisterMode] =
+    useState(false);
+
+  const [fullName, setFullName] =
+    useState('');
+
+  const [email, setEmail] =
+    useState('');
+
+  const [password, setPassword] =
+    useState('');
+
+  const [confirmPassword, setConfirmPassword] =
+    useState('');
 
   const [showPassword, setShowPassword] =
     useState(false);
@@ -68,70 +89,300 @@ export default function LoginScreen() {
   const [submitting, setSubmitting] =
     useState(false);
 
-  const [error, setError] = useState('');
+  const submittingRef = useRef(false);
+
+  const [error, setError] =
+    useState('');
+
+  const [successMessage, setSuccessMessage] =
+    useState('');
 
   const [focused, setFocused] = useState<
-    'email' | 'password' | null
+    | 'fullName'
+    | 'email'
+    | 'password'
+    | 'confirmPassword'
+    | null
   >(null);
 
-  async function handleLogin() {
-    if (submitting) return;
+  // ========================================
+  // LIMPIAR MENSAJES
+  // ========================================
+
+  function clearMessages() {
 
     setError('');
+    setSuccessMessage('');
 
-    if (!email.trim() || !password) {
-      setError('Completa todos los campos.');
+  }
+
+  // ========================================
+  // CAMBIAR ENTRE LOGIN Y REGISTRO
+  // ========================================
+
+  function changeMode() {
+
+    if (submittingRef.current) return;
+
+    setRegisterMode(
+      (previous) => !previous
+    );
+
+    setFullName('');
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+    setShowPassword(false);
+    setFocused(null);
+
+    clearMessages();
+
+  }
+
+  // ========================================
+  // UTILIZAR CUENTA DEMOSTRACIÓN
+  // ========================================
+
+  function useDemoCredentials() {
+
+    if (submittingRef.current) return;
+
+    setRegisterMode(false);
+
+    setEmail(DEMO_CREDENTIALS.email);
+
+    setPassword(DEMO_CREDENTIALS.password);
+
+    setFullName('');
+    setConfirmPassword('');
+    setShowPassword(false);
+
+    clearMessages();
+
+  }
+
+  // ========================================
+  // INICIAR SESIÓN O REGISTRAR CUENTA
+  // ========================================
+
+  async function handleLogin() {
+
+    if (submittingRef.current) return;
+
+    clearMessages();
+
+    const cleanEmail = email
+      .trim()
+      .toLowerCase();
+
+    const cleanName = fullName
+      .trim()
+      .replace(/\s+/g, ' ');
+
+    // VALIDAR CAMPOS OBLIGATORIOS
+
+    if (!cleanEmail || !password) {
+
+      setError(
+        'Completa todos los campos.'
+      );
+
       return;
+
     }
+
+    // VALIDAR CORREO
 
     if (
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-        email.trim()
-      )
+        cleanEmail
+      ) ||
+      cleanEmail.length > 254
     ) {
-      setError('Ingresa un correo válido.');
+
+      setError(
+        'Ingresa un correo válido.'
+      );
+
       return;
+
     }
+
+    // VALIDACIONES DEL REGISTRO
+
+    if (registerMode) {
+
+      if (!cleanName || !confirmPassword) {
+
+        setError(
+          'Completa todos los campos.'
+        );
+
+        return;
+
+      }
+
+      if (
+        cleanName.length < 3 ||
+        cleanName.length > 100
+      ) {
+
+        setError(
+          'Ingresa un nombre completo válido.'
+        );
+
+        return;
+
+      }
+
+      if (
+        password.length < 8 ||
+        password.length > 128
+      ) {
+
+        setError(
+          'La contraseña debe tener entre 8 y 128 caracteres.'
+        );
+
+        return;
+
+      }
+
+      if (password !== confirmPassword) {
+
+        setError(
+          'Las contraseñas no coinciden.'
+        );
+
+        return;
+
+      }
+
+    }
+
+    // BLOQUEAR OPERACIONES SIMULTÁNEAS
+
+    submittingRef.current = true;
 
     setSubmitting(true);
 
     try {
-      const result = await login({
-        email: email.trim(),
-        password,
-      });
 
-      if (!result.success) {
-        setError(
-          result.message ||
-          'No se pudo iniciar sesión.'
+      // ====================================
+      // REGISTRAR NUEVA CUENTA
+      // ====================================
+
+      if (registerMode) {
+
+        const result = await register({
+          fullName: cleanName,
+          email: cleanEmail,
+          password,
+          confirmPassword,
+        });
+
+        if (!result.success) {
+
+          setError(
+            result.message ||
+            'No se pudo crear la cuenta.'
+          );
+
+          return;
+
+        }
+
+        // REGISTRO EXITOSO
+
+        setRegisterMode(false);
+
+        setEmail(cleanEmail);
+
+        setFullName('');
+        setPassword('');
+        setConfirmPassword('');
+        setShowPassword(false);
+        setFocused(null);
+
+        setSuccessMessage(
+          result.message || 'Solicitud guardada localmente. Pendiente de autorización administrativa.'
         );
+
+      } else {
+
+        // ==================================
+        // INICIAR SESIÓN
+        // ==================================
+
+        const result = await login({
+          email: cleanEmail,
+          password,
+        });
+
+        if (!result.success) {
+
+          setError(
+            result.message ||
+            'No se pudo iniciar sesión.'
+          );
+
+        }
+
       }
+
     } catch {
+
       setError(
         'Ocurrió un error. Intenta nuevamente.'
       );
+
     } finally {
+
+      submittingRef.current = false;
+
       setSubmitting(false);
+
     }
+
   }
 
+  // ========================================
+  // CARGANDO SESIÓN
+  // ========================================
+
   if (isLoading) {
+
     return (
+
       <View style={styles.loading}>
+
         <ActivityIndicator
           size="large"
           color={C.primary}
         />
+
       </View>
+
     );
+
   }
+
+  // ========================================
+  // SESIÓN AUTENTICADA
+  // ========================================
 
   if (isAuthenticated) {
+
     return <Redirect href="/home" />;
+
   }
 
+  // ========================================
+  // INTERFAZ PRINCIPAL
+  // ========================================
+
   return (
+
     <SafeAreaView style={styles.safeArea}>
 
       <KeyboardAvoidingView
@@ -142,17 +393,19 @@ export default function LoginScreen() {
             : undefined
         }
       >
+
         <ScrollView
           contentContainerStyle={styles.scroll}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+
           <View
             style={[
               styles.screen,
               {
                 minHeight: Math.max(
-                  760,
+                  registerMode ? 960 : 760,
                   height - 48
                 ),
               },
@@ -162,62 +415,81 @@ export default function LoginScreen() {
             {/* TEXTURA TEXTIL */}
 
             <View
-            style={styles.textureContainer}
-            pointerEvents="none"
+              style={styles.textureContainer}
+              pointerEvents="none"
             >
-            <Image
+
+              <Image
                 source={require(
-                '../assets/images/textile-background.png'
+                  '../assets/images/textile-background.png'
                 )}
                 style={styles.texture}
                 resizeMode="cover"
-            />
+              />
 
-            <LinearGradient
+              <LinearGradient
                 colors={[
-                'rgba(248,245,238,0)',
-                C.background,
+                  'rgba(248,245,238,0)',
+                  C.background,
                 ]}
                 locations={[0.15, 1]}
                 style={StyleSheet.absoluteFill}
-            />
+              />
 
-            <LinearGradient
+              <LinearGradient
                 colors={[
-                C.background,
-                'rgba(248,245,238,0)',
-                'rgba(248,245,238,0)',
-                C.background,
+                  C.background,
+                  'rgba(248,245,238,0)',
+                  'rgba(248,245,238,0)',
+                  C.background,
                 ]}
-                locations={[0, 0.35, 0.75, 1]}
+                locations={[
+                  0,
+                  0.35,
+                  0.75,
+                  1,
+                ]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 0 }}
                 style={StyleSheet.absoluteFill}
-            />
+              />
+
             </View>
 
             {/* LOGOTIPO */}
 
             <View style={styles.brand}>
+
               <TextilLogo />
+
             </View>
 
             {/* BIENVENIDA */}
 
             <View style={styles.introduction}>
+
               <Text style={styles.welcome}>
-                Bienvenido
+
+                {registerMode
+                  ? 'Solicitar registro'
+                  : 'Bienvenido'}
+
               </Text>
 
               <Text style={styles.subtitle}>
+
                 Tu espacio de producción
+
               </Text>
+
             </View>
 
-            {/* MODO DE PRUEBA */}
+            {/* MODO DE DEMOSTRACIÓN */}
 
             <View style={styles.demoSection}>
+
               <View style={styles.demoBadge}>
+
                 <FlaskConical
                   size={20}
                   color={C.primary}
@@ -225,25 +497,91 @@ export default function LoginScreen() {
                 />
 
                 <Text style={styles.demoText}>
+
                   Modo de prueba
+
                 </Text>
+
               </View>
 
               <Text style={styles.description}>
-                Sesión local, sin autenticación
-                de servidor.
+
+                {registerMode
+                  ? 'Solicita tu registro como operador. El acceso requiere autorización administrativa. En esta demostración la solicitud se guarda únicamente en tu dispositivo.'
+                  : 'Accede a tu espacio de producción y explora las funcionalidades de la aplicación.'}
+
               </Text>
+
             </View>
 
             {/* FORMULARIO */}
 
             <View style={styles.card}>
 
-              {/* CORREO */}
+              {/* NOMBRE COMPLETO */}
+
+              {registerMode && (
+
+                <View style={styles.field}>
+
+                  <Text style={styles.label}>
+
+                    Nombre completo
+
+                  </Text>
+
+                  <View
+                    style={[
+                      styles.inputContainer,
+                      focused === 'fullName' &&
+                        styles.inputFocused,
+                    ]}
+                  >
+
+                    <TextInput
+                      style={styles.input}
+                      value={fullName}
+                      onChangeText={(value) => {
+
+                        setFullName(value);
+
+                        clearMessages();
+
+                      }}
+                      onFocus={() =>
+                        setFocused('fullName')
+                      }
+                      onBlur={() =>
+                        setFocused(null)
+                      }
+                      placeholder="Tu nombre completo"
+                      placeholderTextColor={
+                        C.textSecondary
+                      }
+                      autoCapitalize="words"
+                      autoComplete="name"
+                      autoCorrect={false}
+                      editable={!submitting}
+                      maxLength={100}
+                      accessibilityLabel="Nombre completo"
+                    />
+
+                  </View>
+
+                </View>
+
+              )}
+
+              {/* CORREO ELECTRÓNICO */}
 
               <View style={styles.field}>
+
                 <Text style={styles.label}>
-                  Correo del operador
+
+                  {registerMode
+                    ? 'Correo electrónico'
+                    : 'Correo del operador'}
+
                 </Text>
 
                 <View
@@ -253,12 +591,16 @@ export default function LoginScreen() {
                       styles.inputFocused,
                   ]}
                 >
+
                   <TextInput
                     style={styles.input}
                     value={email}
                     onChangeText={(value) => {
+
                       setEmail(value);
-                      setError('');
+
+                      clearMessages();
+
                     }}
                     onFocus={() =>
                       setFocused('email')
@@ -275,18 +617,22 @@ export default function LoginScreen() {
                       C.textSecondary
                     }
                     editable={!submitting}
-                    accessibilityLabel={
-                      'Correo del operador'
-                    }
+                    maxLength={254}
+                    accessibilityLabel="Correo electrónico"
                   />
+
                 </View>
+
               </View>
 
               {/* CONTRASEÑA */}
 
               <View style={styles.field}>
+
                 <Text style={styles.label}>
+
                   Contraseña
+
                 </Text>
 
                 <View
@@ -296,12 +642,16 @@ export default function LoginScreen() {
                       styles.inputFocused,
                   ]}
                 >
+
                   <TextInput
                     style={styles.input}
                     value={password}
                     onChangeText={(value) => {
+
                       setPassword(value);
-                      setError('');
+
+                      clearMessages();
+
                     }}
                     onFocus={() =>
                       setFocused('password')
@@ -312,21 +662,37 @@ export default function LoginScreen() {
                     secureTextEntry={!showPassword}
                     autoCapitalize="none"
                     autoCorrect={false}
+                    autoComplete={
+                      registerMode
+                        ? 'new-password'
+                        : 'current-password'
+                    }
                     placeholder="Contraseña"
                     placeholderTextColor={
                       C.textSecondary
                     }
                     editable={!submitting}
-                    returnKeyType="go"
-                    onSubmitEditing={handleLogin}
+                    maxLength={128}
+                    returnKeyType={
+                      registerMode
+                        ? 'next'
+                        : 'go'
+                    }
+                    onSubmitEditing={
+                      registerMode
+                        ? undefined
+                        : handleLogin
+                    }
                     accessibilityLabel="Contraseña"
                   />
 
                   <Pressable
                     onPress={() =>
+
                       setShowPassword(
                         (previous) => !previous
                       )
+
                     }
                     style={styles.eyeButton}
                     accessibilityRole="button"
@@ -336,58 +702,184 @@ export default function LoginScreen() {
                         : 'Mostrar contraseña'
                     }
                   >
+
                     {showPassword ? (
+
                       <EyeOff
                         size={24}
                         color={C.primary}
                         strokeWidth={1.8}
                       />
+
                     ) : (
+
                       <Eye
                         size={24}
                         color={C.primary}
                         strokeWidth={1.8}
                       />
+
                     )}
+
                   </Pressable>
+
                 </View>
+
+                {registerMode && (
+
+                  <Text style={styles.passwordHint}>
+
+                    Utiliza al menos 8 caracteres.
+
+                  </Text>
+
+                )}
+
               </View>
 
-              {/* ERRORES */}
+              {/* CONFIRMAR CONTRASEÑA */}
+
+              {registerMode && (
+
+                <View style={styles.field}>
+
+                  <Text style={styles.label}>
+
+                    Confirmar contraseña
+
+                  </Text>
+
+                  <View
+                    style={[
+                      styles.inputContainer,
+                      focused === 'confirmPassword' &&
+                        styles.inputFocused,
+                    ]}
+                  >
+
+                    <TextInput
+                      style={styles.input}
+                      value={confirmPassword}
+                      onChangeText={(value) => {
+
+                        setConfirmPassword(value);
+
+                        clearMessages();
+
+                      }}
+                      onFocus={() =>
+                        setFocused('confirmPassword')
+                      }
+                      onBlur={() =>
+                        setFocused(null)
+                      }
+                      secureTextEntry={!showPassword}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="new-password"
+                      placeholder="Repite tu contraseña"
+                      placeholderTextColor={
+                        C.textSecondary
+                      }
+                      editable={!submitting}
+                      maxLength={128}
+                      returnKeyType="go"
+                      onSubmitEditing={handleLogin}
+                      accessibilityLabel="Confirmar contraseña"
+                    />
+
+                  </View>
+
+                </View>
+
+              )}
+
+              {/* MENSAJES DE ERROR */}
 
               {error ? (
+
                 <View style={styles.errorBox}>
+
                   <Text
                     style={styles.errorText}
                     accessibilityLiveRegion="polite"
                   >
+
                     {error}
+
                   </Text>
+
                 </View>
+
               ) : null}
 
-              {/* BOTÓN DE ACCESO */}
+              {/* MENSAJES DE ÉXITO */}
+
+              {successMessage ? (
+
+                <View style={styles.successBox}>
+
+                  <Text
+                    style={styles.successText}
+                    accessibilityLiveRegion="polite"
+                  >
+
+                    {successMessage}
+
+                  </Text>
+
+                </View>
+
+              ) : null}
+
+              {/* BOTÓN PRINCIPAL */}
 
               <Pressable
                 onPress={handleLogin}
                 disabled={submitting}
                 accessibilityRole="button"
+                accessibilityState={{
+                  disabled: submitting,
+                  busy: submitting,
+                }}
                 style={({ pressed }) => [
                   styles.loginButton,
-                  pressed && styles.buttonPressed,
+                  pressed &&
+                    styles.buttonPressed,
                   submitting &&
                     styles.buttonDisabled,
                 ]}
               >
+
                 {submitting ? (
-                  <ActivityIndicator
-                    size="small"
-                    color={C.white}
-                  />
-                ) : (
+
                   <>
+
+                    <ActivityIndicator
+                      size="small"
+                      color={C.white}
+                    />
+
                     <Text style={styles.buttonText}>
-                      Iniciar sesión de prueba
+
+                      {registerMode
+                        ? 'Guardando solicitud...'
+                        : 'Iniciando sesión...'}
+
+                    </Text>
+
+                  </>
+
+                ) : (
+
+                  <>
+
+                    <Text style={styles.buttonText}>
+
+                      {registerMode
+                        ? 'Solicitar acceso'
+                        : 'Iniciar sesión'}
+
                     </Text>
 
                     <ArrowRight
@@ -395,32 +887,129 @@ export default function LoginScreen() {
                       color={C.white}
                       strokeWidth={2}
                     />
+
                   </>
+
                 )}
+
               </Pressable>
+
+            </View>
+
+            {/* ACCIONES DE CUENTA */}
+
+            <View style={styles.accountActions}>
+
+              <Text style={styles.accountQuestion}>
+
+                {registerMode
+                  ? '¿Ya tienes una cuenta?'
+                  : '¿Todavía no tienes una cuenta?'}
+
+              </Text>
+
+              <Pressable
+                onPress={changeMode}
+                disabled={submitting}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed &&
+                    styles.secondaryPressed,
+                  submitting &&
+                    styles.buttonDisabled,
+                ]}
+              >
+
+                <Text
+                  style={styles.secondaryButtonText}
+                >
+
+                  {registerMode
+                    ? 'Iniciar sesión'
+                    : 'Solicitar registro'}
+
+                </Text>
+
+              </Pressable>
+
+              {/* ACCESO DEMOSTRACIÓN */}
+
+              {!registerMode && (
+
+                <Pressable
+                  onPress={useDemoCredentials}
+                  disabled={submitting}
+                  accessibilityRole="button"
+                  style={styles.demoAccess}
+                >
+
+                  <FlaskConical
+                    size={18}
+                    color={C.primary}
+                    strokeWidth={1.8}
+                  />
+
+                  <Text
+                    style={styles.demoAccessText}
+                  >
+
+                    Utilizar cuenta de demostración
+
+                  </Text>
+
+                </Pressable>
+
+              )}
+
+              {/* INFORMACIÓN DEL MODO LOCAL */}
+
+              <Text style={styles.localNotice}>
+
+                Versión de demostración.
+                Los datos se guardan únicamente
+                en este dispositivo. Utiliza una
+                contraseña exclusiva para esta prueba.
+
+              </Text>
+
             </View>
 
             {/* PIE DE PANTALLA */}
 
             <View style={styles.footer}>
+
               <TextileMark
                 size={27}
                 boxed={false}
               />
 
               <Text style={styles.footerText}>
+
                 Gestión de producción textil
+
               </Text>
+
             </View>
 
           </View>
+
         </ScrollView>
+
       </KeyboardAvoidingView>
+
     </SafeAreaView>
+
   );
+
 }
 
+// ==========================================
+// ESTILOS
+// ==========================================
+
 const styles = StyleSheet.create({
+
   safeArea: {
     flex: 1,
     backgroundColor: C.background,
@@ -437,37 +1026,46 @@ const styles = StyleSheet.create({
     backgroundColor: C.background,
   },
 
- scroll: {
-  flexGrow: 1,
-  alignItems: 'center',
-  justifyContent: 'center',
-},
+  scroll: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 
   screen: {
-  width: '100%',
-  maxWidth: 480,
-  backgroundColor: C.background,
-  paddingHorizontal: 15,
-  paddingTop: 78,
-  paddingBottom: 40,
-  overflow: 'visible',
-  justifyContent: 'center',
-},
+    width: '100%',
+    maxWidth: 480,
+    backgroundColor: C.background,
+    paddingHorizontal: 15,
+    paddingTop: 78,
+    paddingBottom: 40,
+    overflow: 'visible',
+    justifyContent: 'center',
+  },
 
- textureContainer: {
-  position: 'absolute',
-  top: 0,
-  right: 0,
-  width: '100%',
-  height: 340,
-  overflow: 'visible',
-},
+  // ========================================
+  // FONDO TEXTIL
+  // ========================================
 
-texture: {
-  width: '100%',
-  height: '100%',
-  opacity: 0.85,
-},
+  textureContainer: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: '100%',
+    height: 340,
+    overflow: 'visible',
+  },
+
+  texture: {
+    width: '100%',
+    height: '100%',
+    opacity: 0.85,
+  },
+
+  // ========================================
+  // LOGOTIPO Y BIENVENIDA
+  // ========================================
+
   brand: {
     paddingHorizontal: 12,
     marginBottom: 48,
@@ -493,6 +1091,10 @@ texture: {
     letterSpacing: -0.7,
     color: C.text,
   },
+
+  // ========================================
+  // MODO DE PRUEBA
+  // ========================================
 
   demoSection: {
     paddingHorizontal: 12,
@@ -524,17 +1126,20 @@ texture: {
     marginTop: 9,
   },
 
+  // ========================================
+  // TARJETA DEL FORMULARIO
+  // ========================================
+
   card: {
     backgroundColor: C.surface,
     borderRadius: 22,
     paddingHorizontal: 13,
     paddingTop: 25,
     paddingBottom: 28,
-
     borderWidth: 1,
     borderColor: 'rgba(12, 80, 86, 0.04)',
-
-    boxShadow: '0px 0px 24px 2px rgba(57, 75, 60, 0.15), 0px 8px 16px rgba(57, 75, 60, 0.08)',
+    boxShadow:
+      '0px 0px 24px 2px rgba(57, 75, 60, 0.15), 0px 8px 16px rgba(57, 75, 60, 0.08)',
   },
 
   field: {
@@ -580,6 +1185,19 @@ texture: {
     justifyContent: 'center',
   },
 
+  passwordHint: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 18,
+    color: C.textSecondary,
+    marginTop: 8,
+    paddingHorizontal: 2,
+  },
+
+  // ========================================
+  // BOTÓN PRINCIPAL
+  // ========================================
+
   loginButton: {
     backgroundColor: C.primary,
     borderRadius: 16,
@@ -608,6 +1226,10 @@ texture: {
     opacity: 0.7,
   },
 
+  // ========================================
+  // MENSAJES DE ERROR
+  // ========================================
+
   errorBox: {
     backgroundColor: C.errorBackground,
     borderRadius: 10,
@@ -618,8 +1240,103 @@ texture: {
   errorText: {
     fontFamily: F.medium,
     fontSize: 13,
+    lineHeight: 19,
     color: C.error,
   },
+
+  // ========================================
+  // MENSAJES DE ÉXITO
+  // ========================================
+
+  successBox: {
+    backgroundColor: '#D8E8CE',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#80A58F',
+  },
+
+  successText: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    lineHeight: 21,
+    color: '#1D4352',
+  },
+
+  // ========================================
+  // ACCIONES DE CUENTA
+  // ========================================
+
+  accountActions: {
+    marginTop: 24,
+    paddingHorizontal: 12,
+    gap: 12,
+  },
+
+  accountQuestion: {
+    fontFamily: F.medium,
+    fontSize: 14,
+    color: C.textSecondary,
+    textAlign: 'center',
+  },
+
+  secondaryButton: {
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: C.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: C.surface,
+    paddingHorizontal: 16,
+  },
+
+  secondaryButtonText: {
+    fontFamily: F.extraBold,
+    fontSize: 16,
+    color: C.primary,
+    textAlign: 'center',
+  },
+
+  secondaryPressed: {
+    backgroundColor: C.badge,
+  },
+
+  // ========================================
+  // ACCESO DEMOSTRACIÓN
+  // ========================================
+
+  demoAccess: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+  },
+
+  demoAccessText: {
+    fontFamily: F.medium,
+    fontSize: 13,
+    color: C.primary,
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+
+  localNotice: {
+    fontFamily: F.medium,
+    fontSize: 12,
+    lineHeight: 18,
+    color: C.textSecondary,
+    textAlign: 'center',
+    paddingHorizontal: 8,
+    marginTop: 4,
+  },
+
+  // ========================================
+  // PIE DE PANTALLA
+  // ========================================
 
   footer: {
     flexDirection: 'row',
@@ -636,4 +1353,5 @@ texture: {
     color: C.text,
     flexShrink: 1,
   },
+
 });

@@ -1,3 +1,4 @@
+import { getTaskStatusLabel } from '../../../src/services/task-display.service';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../../src/navigation/routes';
 
 import { getInitials } from '../../../src/utils/getInitials';
@@ -27,6 +28,7 @@ import {
   ArrowRight,
   ShieldCheck,
   ClipboardCheck,
+  Clock3,
   AlertCircle,
   CheckCircle2,
   History,
@@ -83,6 +85,7 @@ const F = {
 
 type InspectionFilter =
   | 'all'
+  | 'pending'
   | 'approved'
   | 'rejected';
 
@@ -93,6 +96,10 @@ const FILTERS: {
   {
     id: 'all',
     label: 'Todas',
+  },
+  {
+    id: 'pending',
+    label: 'Pendientes',
   },
   {
     id: 'approved',
@@ -177,6 +184,10 @@ export default function InspectionsScreen() {
 
   const total = inspections.length;
 
+  const pending = inspections.filter(
+    inspection => inspection.result === 'pending'
+  ).length;
+
   const approved = inspections.filter(
     (inspection) =>
       inspection.result === 'approved'
@@ -198,6 +209,7 @@ export default function InspectionsScreen() {
     number
   > = {
     all: total,
+    pending,
     approved,
     rejected,
   };
@@ -515,7 +527,7 @@ export default function InspectionsScreen() {
                 <View style={styles.dot} />
 
                 <Text style={styles.statusText}>
-                  {STATUS_LABELS[task.status]}
+                  {getTaskStatusLabel(task)}
                 </Text>
 
               </View>
@@ -550,6 +562,16 @@ export default function InspectionsScreen() {
                 color={C.danger}
               />
 
+            </View>
+
+            <View style={styles.statsRow}>
+              <SummaryCard
+                label="Pendientes de autorización"
+                value={pending}
+                icon={Clock3}
+                background={C.blue}
+                color={C.primary}
+              />
             </View>
 
             {/* TOTAL DE EVIDENCIAS */}

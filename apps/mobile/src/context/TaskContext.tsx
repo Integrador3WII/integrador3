@@ -1,3 +1,18 @@
+import { adaptTaskForInterface } from '../adapters/remote-task.adapter';
+
+import { loadOperatorTasks } from '../services/operator-data.service';
+
+import type {
+  OperatorRemoteTask,
+} from '../adapters/remote-task.adapter';
+
+import { isApiMode } from '../config/api.config';
+
+import {
+  canSubmitQualityInspection,
+  validateMobileQualityResult,
+} from '../services/quality-authorization.service';
+
 
 import {
   createContext,
@@ -59,6 +74,8 @@ interface TaskSnapshot {
 // ==========================================
 
 interface TaskContextType {
+  remoteTasks?: OperatorRemoteTask[];
+  isRemote?: boolean;
   tasks: Task[];
 
   history: TaskHistory[];
@@ -141,6 +158,16 @@ export function TaskProvider({
 }) {
   const { operator } = useAuth();
 
+  if (isApiMode) {
+    return (
+      <RemoteTaskProvider
+        key={operator?.id ?? 'anonymous'}
+      >
+        {children}
+      </RemoteTaskProvider>
+    );
+  }
+
   return (
     <OperatorTaskProvider
       key={operator?.id ?? 'anonymous'}
@@ -153,6 +180,109 @@ export function TaskProvider({
 // ==========================================
 // PROVEEDOR POR OPERADOR
 // ==========================================
+
+
+function RemoteTaskProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const { operator } = useAuth();
+
+  const operatorId = operator?.id;
+
+  const [remoteTasks, setRemoteTasks] =
+    useState<OperatorRemoteTask[]>([]);
+
+  const [isLoading, setIsLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState('');
+
+  const requestRef = useRef(0);
+
+  async function reload() {
+    const requestId = ++requestRef.current;
+
+    setIsLoading(true);
+    setError('');
+
+    try {
+      const result = operatorId
+        ? await loadOperatorTasks(operatorId)
+        : [];
+
+      if (requestId === requestRef.current) {
+        setRemoteTasks(result);
+      }
+    } catch (err) {
+      if (requestId === requestRef.current) {
+        setRemoteTasks([]);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudieron cargar las tareas.'
+        );
+      }
+    } finally {
+      if (requestId === requestRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [operatorId]);
+
+  async function rejectWrite(): Promise<never> {
+    throw new Error(
+      'Modo de lectura. No se guardaron cambios.'
+    );
+  }
+
+  return (
+    <TaskContext.Provider
+      value={{
+        remoteTasks,
+        isRemote: true,
+
+        tasks: remoteTasks.map(adaptTaskForInterface),
+        history: [],
+        inspections: [],
+
+        isLoading,
+        isSaving: false,
+        error,
+
+        getTask: (id: string) => {
+          const task = remoteTasks.find(
+            item => item.id === id &&
+              item.operatorId === operatorId
+          );
+
+          return task
+            ? adaptTaskForInterface(task)
+            : undefined;
+        },
+        getHistory: () => [],
+        getInspections: () => [],
+
+        updateStatus: rejectWrite,
+        submitInspection: rejectWrite,
+        reload,
+      }}
+    >
+      {children}
+    </TaskContext.Provider>
+  );
+}
 
 function OperatorTaskProvider({
   children,
@@ -400,14 +530,23 @@ function OperatorTaskProvider({
       // PRIMER INICIO DE LA APLICACIÓN
       // ====================================
 
-      const initialTasks = MOCK_TASKS
-        .filter(
-          (task) =>
-            task.operatorId === operatorId
+
+      const initialTasks = operatorId.startsWith(
+        'operator-local-'
         )
-        .map(
-          (task) => ({ ...task })
-        );
+        ? MOCK_TASKS.map((task) => ({
+            ...task,
+            operatorId,
+          }))
+        : MOCK_TASKS
+            .filter(
+              (task) =>
+                task.operatorId === operatorId
+            )
+            .map(
+              (task) => ({ ...task })
+            );
+
 
       const initialSnapshot:
         TaskSnapshot = {
@@ -783,13 +922,17 @@ function OperatorTaskProvider({
 
       // 6. VALIDAR RESULTADO
 
-      if (
-        result !== 'approved' &&
-        result !== 'rejected'
-      ) {
+      validateMobileQualityResult(result);
 
+      if (
+        !canSubmitQualityInspection(
+          task,
+          activeOperator.id,
+          current.inspections
+        )
+      ) {
         throw new Error(
-          'Selecciona un resultado válido.'
+          'Ya existe una inspección pendiente de autorización.'
         );
       }
 
@@ -798,15 +941,7 @@ function OperatorTaskProvider({
       const cleanObservation =
         observation.trim();
 
-      if (
-        result === 'rejected' &&
-        cleanObservation.length === 0
-      ) {
-
-        throw new Error(
-          'Debes indicar el motivo del rechazo.'
-        );
-      }
+      // El operador no realiza decisiones administrativas.
 
       if (
         cleanObservation.length > 500

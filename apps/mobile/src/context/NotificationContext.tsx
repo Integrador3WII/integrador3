@@ -1,3 +1,11 @@
+import { validateReadNotice } from '../services/operator-validation.service';
+
+import {
+  loadOperatorNotificationItems,
+} from '../services/operator-data.service';
+
+import { isApiMode } from '../config/api.config';
+
 
 import {
   createContext,
@@ -105,6 +113,16 @@ export function NotificationProvider({
 
   const { operator } = useAuth();
 
+  if (isApiMode) {
+    return (
+      <RemoteNotificationProvider
+        key={operator?.id ?? 'anonymous'}
+      >
+        {children}
+      </RemoteNotificationProvider>
+    );
+  }
+
   return (
 
     <OperatorNotificationProvider
@@ -120,6 +138,168 @@ export function NotificationProvider({
 // ==========================================
 // PROVIDER POR OPERADOR
 // ==========================================
+
+
+function RemoteNotificationProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
+  const { operator } = useAuth();
+
+  const operatorId = operator?.id;
+
+  const [notifications, setNotifications] =
+    useState<OperatorNotification[]>([]);
+
+  const [unreadCount, setUnreadCount] =
+    useState(0);
+
+  const [isLoading, setIsLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState('');
+
+  const requestRef = useRef(0);
+
+  async function reload() {
+    const requestId = ++requestRef.current;
+
+    setIsLoading(true);
+    setError('');
+
+    try {
+      const response = operatorId
+        ? await loadOperatorNotificationItems(
+            operatorId
+          )
+        : {
+            notifications: [],
+            unread: 0,
+            total: 0,
+          };
+
+      if (requestId === requestRef.current) {
+        setNotifications(
+          response.notifications
+        );
+
+        setUnreadCount(response.unread);
+      }
+
+    } catch (err) {
+      if (requestId === requestRef.current) {
+        setNotifications([]);
+        setUnreadCount(0);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'No se pudieron cargar las notificaciones.'
+        );
+      }
+
+    } finally {
+      if (requestId === requestRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [operatorId]);
+
+  function getNotifications(
+    filter: NotificationFilter = 'all'
+  ): OperatorNotification[] {
+
+    if (filter === 'unread') {
+      return notifications.filter(
+        item => !item.isRead
+      );
+    }
+
+    if (filter === 'read') {
+      return notifications.filter(
+        item => item.isRead
+      );
+    }
+
+    return notifications;
+  }
+
+  const summary: NotificationSummary = {
+    total: notifications.length,
+
+    unread: notifications.filter(
+      item => !item.isRead
+    ).length,
+
+    read: notifications.filter(
+      item => item.isRead
+    ).length,
+
+    important: notifications.filter(
+      item => item.priority !== 'normal'
+    ).length,
+  };
+
+  async function rejectWrite(): Promise<never> {
+    throw new Error(
+      'Modo de lectura. No se guardaron cambios.'
+    );
+  }
+
+  return (
+    <NotificationContext.Provider
+      value={{
+        notifications,
+        summary,
+        unreadCount,
+
+        isLoading,
+        isSaving: false,
+        error,
+
+        getNotifications,
+
+        markAsRead: async (notificationId: string) => {
+          if (!operatorId) {
+            throw new Error('Sesion no disponible.');
+          }
+
+          const message = await validateReadNotice(
+            operatorId,
+            notificationId
+          );
+
+          throw new Error(message);
+        },
+        markAllAsRead: async () => {
+          if (!operatorId) {
+            throw new Error('Sesion no disponible.');
+          }
+
+          const message = await validateReadNotice(
+            operatorId
+          );
+
+          throw new Error(message);
+        },
+
+        reload,
+      }}
+    >
+      {children}
+    </NotificationContext.Provider>
+  );
+}
 
 function OperatorNotificationProvider({
   children,

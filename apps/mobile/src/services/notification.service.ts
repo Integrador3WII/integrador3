@@ -340,6 +340,23 @@ export function createQualityNotification(
   inspection: QualityInspection
 ): OperatorNotification {
 
+  if (inspection.result === 'pending') {
+    return createNotification({
+      operatorId: inspection.operatorId,
+      type: 'task_review',
+      title: 'Inspección pendiente de autorización',
+      message:
+        'La inspección del pedido ' +
+        inspection.orderCode +
+        ' está registrada y pendiente de revisión administrativa.',
+      priority: 'normal',
+      taskId: inspection.taskId,
+      orderCode: inspection.orderCode,
+      eventId: 'quality-pending-' + inspection.id,
+      createdAt: inspection.createdAt,
+    });
+  }
+
   const approved =
     inspection.result === 'approved';
 

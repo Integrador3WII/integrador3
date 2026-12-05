@@ -1,3 +1,4 @@
+
 import type {
   AuthResult,
   LoginCredentials,
@@ -21,11 +22,15 @@ const DEMO_OPERATOR: Operator = {
 export async function loginOperator(
   credentials: LoginCredentials
 ): Promise<AuthResult> {
+
   await new Promise<void>((resolve) => {
     setTimeout(resolve, 600);
   });
 
-  const email = credentials.email.trim().toLowerCase();
+  const email = credentials.email
+    .trim()
+    .toLowerCase();
+
   const password = credentials.password;
 
   if (!email || !password) {

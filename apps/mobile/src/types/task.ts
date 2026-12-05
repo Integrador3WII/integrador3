@@ -15,6 +15,13 @@ export type GarmentType =
   | 'hoodie'
   | 'bag';
 
+export type RemoteProductionStatus =
+  | 'pending'
+  | 'assigned'
+  | 'in_progress'
+  | 'blocked'
+  | 'completed';
+
 export interface Task {
   id: string;
   code: string;
@@ -26,6 +33,18 @@ export interface Task {
   garment: GarmentType;
   deadline: string;
   operatorId: string;
+
+  source?: 'demo' | 'remote';
+  remoteStatus?: RemoteProductionStatus;
+  orderId?: string;
+  orderItemId?: string;
+  orderStatus?: string;
+  remotePriority?: number;
+  color?: string;
+  size?: string;
+  notes?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export const STATUS_LABELS: Record<TaskStatus, string> = {

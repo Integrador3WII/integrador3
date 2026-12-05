@@ -1,4 +1,3 @@
-
 name: CI Mobile - TextilFlow
 
 on:
@@ -36,7 +35,11 @@ jobs:
   mobile-validation:
     name: Validacion Mobile Android
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+
+    env:
+      EXPO_PUBLIC_APP_MODE: demo
+      CI: true
 
     steps:
       - name: Descargar repositorio
@@ -60,8 +63,36 @@ jobs:
       - name: Validar TypeScript
         run: npm run typecheck --workspace apps/mobile
 
-      - name: Ejecutar pruebas Jest
-        run: npm test --workspace apps/mobile
+      - name: Ejecutar pruebas unitarias
+        run: npm run test:unit --workspace apps/mobile
+
+      - name: Ejecutar pruebas de integracion
+        run: npm run test:integration --workspace apps/mobile
+
+      - name: Ejecutar pruebas de componentes
+        run: npm run test:components --workspace apps/mobile
+
+      - name: Generar cobertura de codigo
+        run: npm run test:coverage --workspace apps/mobile
+
+      - name: Configurar Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+
+      - name: Verificar formato del backend
+        working-directory: apps/mobile/supabase/functions
+        run: deno fmt --check
+
+      - name: Validar servicios del backend
+        working-directory: apps/mobile/supabase/functions
+        run: |
+          deno check operator-*/index.ts
+          deno check --config deno.json ../local-gateway/index.ts
+
+      - name: Ejecutar pruebas del backend
+        working-directory: apps/mobile/supabase/functions
+        run: deno test
 
       - name: Verificar Expo Doctor
         working-directory: apps/mobile
@@ -70,7 +101,15 @@ jobs:
       - name: Generar bundle Android
         run: npm run build --workspace apps/mobile
 
-      - name: Publicar bundle como artefacto
+      - name: Publicar cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-mobile-coverage
+          path: apps/mobile/coverage/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publicar bundle Android
         uses: actions/upload-artifact@v4
         with:
           name: textilflow-mobile-android

@@ -1,6 +1,5 @@
 
 module.exports = {
-
   preset: 'jest-expo',
 
   roots: [
@@ -18,6 +17,11 @@ module.exports = {
     '/.expo/',
   ],
 
+  moduleNameMapper: {
+    '^lucide-react-native$':
+      '<rootDir>/tests/mocks/lucide-react-native.cjs',
+  },
+
   clearMocks: true,
 
   restoreMocks: true,
@@ -28,6 +32,7 @@ module.exports = {
     'src/navigation/routes.ts',
     'src/context/**/*.{ts,tsx}',
     'src/components/**/*.{ts,tsx}',
+
     '!**/*.d.ts',
     '!**/index.ts',
   ],
@@ -42,5 +47,4 @@ module.exports = {
   ],
 
   verbose: true,
-
 };

@@ -13,7 +13,10 @@
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundColor": "#F3F5EF"
       },
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -35,7 +38,19 @@
           "cameraPermission": "TextilFlow necesita acceder a la cámara para capturar evidencias.",
           "microphonePermission": false
         }
-      ]
-    ]
+      ],
+      "expo-secure-store"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "0c507e31-b16e-4784-9838-e949ab93cf7d"
+      }
+    },
+    "owner": "rodrigomillon"
   }
 }

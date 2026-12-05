@@ -1,5 +1,6 @@
 
 export type QualityResult =
+  | 'pending'
   | 'approved'
   | 'rejected';
 
@@ -109,6 +110,7 @@ export const QUALITY_LABELS: Record<
   QualityResult,
   string
 > = {
+  pending: 'Pendiente de autorización',
   approved: 'Aprobado',
   rejected: 'Rechazado',
 };

@@ -1,3 +1,5 @@
+import { Bell as RemoteNoticeIcon } from 'lucide-react-native';
+
 
 import {
   View,
@@ -91,6 +93,13 @@ const VISUALS: Record<
     color: string;
   }
 > = {
+
+  remote_notice: {
+    icon: RemoteNoticeIcon,
+    background: '#F1F5F9',
+    color: '#64748B',
+  },
+
   task_assigned: {
     icon: ClipboardList,
     background: C.blue,

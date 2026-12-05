@@ -39,6 +39,8 @@ interface Props {
 
   onNotifications?: () => void;
 
+  onProfile?: () => void;
+
 }
 
 // ==========================================
@@ -50,6 +52,8 @@ export default function OperatorHeader({
   page = 'Inicio',
 
   onNotifications,
+
+  onProfile,
 
 }: Props) {
 
@@ -198,7 +202,7 @@ export default function OperatorHeader({
 
         ]}
 
-        onPress={goProfile}
+        onPress={onProfile ?? goProfile}
 
         accessibilityRole="button"
 

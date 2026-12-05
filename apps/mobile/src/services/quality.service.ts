@@ -1,3 +1,7 @@
+import {
+  validateMobileQualityResult,
+} from './quality-authorization.service';
+
 
 import type {
   Task,
@@ -51,6 +55,10 @@ export function getQualityNextStatus(
   result: QualityResult
 ): TaskStatus {
 
+  if (result === 'pending') {
+    return 'review';
+  }
+
   if (result === 'approved') {
     return 'completed';
   }
@@ -74,14 +82,7 @@ export function validateQualitySubmission(
 
   // 1. VALIDAR RESULTADO
 
-  if (
-    submission.result !== 'approved' &&
-    submission.result !== 'rejected'
-  ) {
-    throw new Error(
-      'Selecciona un resultado de inspección válido.'
-    );
-  }
+  validateMobileQualityResult(submission.result);
 
   // 2. VALIDAR INFORMACIÓN DEL OPERADOR
 
@@ -113,14 +114,7 @@ export function validateQualitySubmission(
 
   // 5. VALIDAR MOTIVO DEL RECHAZO
 
-  if (
-    submission.result === 'rejected' &&
-    observation.length === 0
-  ) {
-    throw new Error(
-      'Debes indicar el motivo del rechazo.'
-    );
-  }
+  // La decisión administrativa corresponde al administrador.
 
   // 6. VALIDAR EVIDENCIAS
 
@@ -428,6 +422,10 @@ export function getQualitySummary(
         inspection.result === 'rejected'
     ).length;
 
+  const pending = assignedInspections.filter(
+    inspection => inspection.result === 'pending'
+  ).length;
+
   const total =
     assignedInspections.length;
 
@@ -450,15 +448,17 @@ export function getQualitySummary(
 
     rejected,
 
+    pending,
+
     totalEvidence,
 
     inspectionsWithEvidence,
 
     approvalRate:
-      total === 0
+      approved + rejected === 0
         ? 0
         : Math.round(
-            (approved / total) * 100
+            (approved / (approved + rejected)) * 100
           ),
   };
 }

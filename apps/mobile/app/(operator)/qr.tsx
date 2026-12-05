@@ -1,3 +1,10 @@
+
+import { isApiMode } from '../../src/config/api.config';
+
+import {
+  findRemoteTaskByQR,
+} from '../../src/services/qr.service';
+
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
 import {
   useCameraLifecycle,
@@ -120,7 +127,21 @@ export default function QRScreen() {
 
   // BUSCAR PEDIDO
 
-  function searchTask(value: string) {
+  const searchLock = useRef(false);
+
+  async function searchTask(value: string) {
+    if (searchLock.current) return;
+
+    searchLock.current = true;
+
+    try {
+      await performSearchTask(value);
+    } finally {
+      searchLock.current = false;
+    }
+  }
+
+  async function performSearchTask(value: string) {
     closeCamera();
 
     setError('');
@@ -154,13 +175,22 @@ export default function QRScreen() {
     // CORRECCIÓN DEL ERROR TS2554:
     // Ahora enviamos los tres argumentos.
 
-    const result = findTaskByQR(
-      value,
-      operator.id,
-      tasks
-    );
+    const result = isApiMode
+      ? await findRemoteTaskByQR(
+          value,
+          operator.id
+        )
+      : findTaskByQR(
+          value,
+          operator.id,
+          tasks
+        );
 
     if (result.success) {
+      if (isApiMode) {
+        await reload();
+      }
+
       setTaskId(result.task.id);
     } else {
       setError(result.message);

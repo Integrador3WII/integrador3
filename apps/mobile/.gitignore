@@ -1,38 +1,72 @@
+# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
 
-# Dependencias
+# dependencies
 node_modules/
 
 # Expo
 .expo/
-.expo-shared/
+dist/
+web-build/
 expo-env.d.ts
 
-# Compilaciones
-dist/
-build/
-web-build/
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
 
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# macOS
+.DS_Store
+*.pem
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo
+
+# generated native folders
+/ios
+/android
 # Testing
 coverage/
 .jest-cache/
 
-# Respaldos
+# Respaldos locales
 backups/
 
-# Variables de entorno
+# Variables de entorno privadas
 .env
 .env.*
 !.env.example
 
-# Credenciales
-*.pem
-*.key
-*.p12
-*.jks
+# Credenciales de compilacion
 *.keystore
-*.mobileprovision
+credentials.json
 
-# Temporales
-*.log
-.DS_Store
-Thumbs.db
+# Informes temporales
+contextos_revision.txt
+notificaciones_revision.txt
+registro_revision.txt
+resultado-pruebas.txt
+resultado-registro.txt
+
+# APK y versiones locales
+releases/
+*.apk
+*.aab
+
+revision_tipos_supabase.txt
+
+revision_fase24_4_1_5.txt
