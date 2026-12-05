@@ -1,0 +1,122 @@
+name: CI Mobile - TextilFlow
+
+on:
+  push:
+    branches:
+      - 'codex/**'
+      - 'feature/**'
+      - develop
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - 'apps/mobile/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/mobile-ci.yml'
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-validation:
+    name: Validacion Mobile Android
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      EXPO_PUBLIC_APP_MODE: demo
+      CI: true
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Verificar versiones
+        run: |
+          node --version
+          npm --version
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Validar TypeScript
+        run: npm run typecheck --workspace apps/mobile
+
+      - name: Ejecutar pruebas unitarias
+        run: npm run test:unit --workspace apps/mobile
+
+      - name: Ejecutar pruebas de integracion
+        run: npm run test:integration --workspace apps/mobile
+
+      - name: Ejecutar pruebas de componentes
+        run: npm run test:components --workspace apps/mobile
+
+      - name: Generar cobertura de codigo
+        run: npm run test:coverage --workspace apps/mobile
+
+      - name: Configurar Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+
+      - name: Verificar formato del backend
+        working-directory: apps/mobile/supabase/functions
+        run: deno fmt --check
+
+      - name: Validar servicios del backend
+        working-directory: apps/mobile/supabase/functions
+        run: |
+          deno check operator-*/index.ts
+          deno check --config deno.json ../local-gateway/index.ts
+
+      - name: Ejecutar pruebas del backend
+        working-directory: apps/mobile/supabase/functions
+        run: deno test
+
+      - name: Verificar Expo Doctor
+        working-directory: apps/mobile
+        run: npx expo-doctor@latest
+
+      - name: Generar bundle Android
+        run: npm run build --workspace apps/mobile
+
+      - name: Publicar cobertura
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-mobile-coverage
+          path: apps/mobile/coverage/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publicar bundle Android
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-mobile-android
+          path: apps/mobile/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Resultado
+        run: echo "CI Mobile TextilFlow completado correctamente"
