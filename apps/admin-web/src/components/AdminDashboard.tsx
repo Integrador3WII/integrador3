@@ -10,6 +10,7 @@ import './catalog.css';
 import { supabase } from '../lib/supabase';
 import { getOrderMetrics, type OrderMetrics } from '../lib/adminMetrics';
 import { displayAmount } from '../lib/adminOrders';
+import { getAccountAccess, roleLabel, type AccountAccess } from '../lib/adminUsers';
 
 type Props = { session?: Session };
 type View = 'dashboard' | 'users' | 'catalog' | 'inventory' | 'materials' | 'orders' | 'quotes';
@@ -27,6 +28,22 @@ const navigation: Array<{ label: string; icon: string; view: View }> = [
 function AdminDashboard({ session }: Props) {
   const [darkMode, setDarkMode] = useState(false);
   const [view, setView] = useState<View>('dashboard');
+  const userId = session?.user.id;
+  const [account, setAccount] = useState<{ id: string; access: AccountAccess | null }>();
+  const access = account && account.id === userId ? account.access : null;
+  const accountLabel = access?.is_superadmin ? 'Superadministrador' : access ? roleLabel[access.role] : session ? 'Cuenta' : 'Administración';
+
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const refresh = () => {
+      getAccountAccess(userId).then(data => { if (active) setAccount({ id: userId, access: data }); })
+        .catch(() => { if (active) setAccount({ id: userId, access: null }); });
+    };
+    refresh();
+    window.addEventListener('focus', refresh);
+    return () => { active = false; window.removeEventListener('focus', refresh); };
+  }, [userId]);
 
   async function handleSignOut() {
     await supabase?.auth.signOut();
@@ -52,11 +69,11 @@ function AdminDashboard({ session }: Props) {
       <main className="main-content" id="dashboard">
         <header className="topbar admin-topbar">
           <div><p className="eyebrow">TextilFlow 2.0 · Centro de operaciones</p><span className="page-context">{{ dashboard: 'Resumen general', users: 'Administración de usuarios', catalog: 'Catálogo de prendas', inventory: 'Prendas terminadas', materials: 'Materiales y producción', orders: 'Gestión de pedidos', quotes: 'Gestión de cotizaciones' }[view]}</span></div>
-          <div className="topbar-actions"><span className="live-status"><i /> Operación activa</span><div className="user-profile"><div className="avatar">TF</div><div><strong>{session?.user.email ?? 'Admin TextilFlow'}</strong><span>Administrador</span></div>{session && <button className="logout-button" onClick={handleSignOut}>Salir</button>}</div></div>
+          <div className="topbar-actions"><span className="live-status"><i /> Operación activa</span><div className="user-profile"><div className="avatar">TF</div><div><strong>{session?.user.email ?? 'Admin TextilFlow'}</strong><span>{accountLabel}</span></div>{session && <button className="logout-button" onClick={handleSignOut}>Salir</button>}</div></div>
         </header>
 
         {view === 'dashboard' && <DashboardOverview />}
-        {view === 'users' && <UserManagement />}
+        {view === 'users' && <UserManagement userId={userId} isSuperadmin={access?.is_superadmin === true} />}
         {view === 'catalog' && <CatalogManagement />}
         {view === 'inventory' && <InventoryManagement userId={session?.user.id} />}
         {view === 'materials' && <MaterialsProduction />}

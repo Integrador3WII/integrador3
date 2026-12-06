@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
-import { createManagedUser, deactivateManagedUser, listManagedUsers, type AppRole, type ManagedUser, updateManagedUser } from '../lib/adminUsers';
+import { createManagedUser, deactivateManagedUser, listManagedUsers, roleLabel, type AppRole, type ManagedUser, updateManagedUser } from '../lib/adminUsers';
 
 type FormState = {
   full_name: string;
@@ -12,13 +12,12 @@ type FormState = {
 
 const emptyForm: FormState = { full_name: '', email: '', phone: '', role: 'operator', password: '', is_active: true };
 
-const roleLabel: Record<AppRole, string> = { admin: 'Administrador', operator: 'Operador', customer: 'Cliente' };
 
 function toForm(user: ManagedUser): FormState {
   return { full_name: user.full_name ?? '', email: user.email, phone: user.phone ?? '', role: user.role, password: '', is_active: user.is_active };
 }
 
-function UserManagement() {
+function UserManagement({ userId, isSuperadmin = false }: { userId?: string; isSuperadmin?: boolean }) {
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -26,6 +25,8 @@ function UserManagement() {
   const [editing, setEditing] = useState<ManagedUser | null | 'create'>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [saving, setSaving] = useState(false);
+  const isEditingSelf = editing !== null && editing !== 'create' && editing.id === userId;
+  const canEdit = (user: ManagedUser) => user.id === userId || (!user.is_superadmin && (user.role !== 'admin' || isSuperadmin));
 
   async function refresh() {
     setLoading(true);
@@ -104,10 +105,10 @@ function UserManagement() {
             <tbody>
               {!loading && users.map((user) => <tr key={user.id}>
                 <td><strong>{user.full_name || 'Sin nombre'}</strong><small>{user.email}</small></td>
-                <td><span className={`role-chip ${user.role}`}>{roleLabel[user.role]}</span></td>
+                <td><span className={`role-chip ${user.role}`}>{user.is_superadmin ? 'Superadministrador' : roleLabel[user.role]}</span></td>
                 <td>{user.phone || '—'}</td>
                 <td><span className={`active-chip ${user.is_active ? 'active' : ''}`}>{user.is_active ? 'Activo' : 'Inactivo'}</span></td>
-                <td><div className="row-actions"><button type="button" onClick={() => openEdit(user)}>Editar</button>{user.is_active && <button type="button" className="danger-action" onClick={() => void deactivate(user)}>Desactivar</button>}</div></td>
+                <td><div className="row-actions">{canEdit(user) && <button type="button" onClick={() => openEdit(user)}>Editar</button>}{canEdit(user) && user.is_active && user.id !== userId && <button type="button" className="danger-action" onClick={() => void deactivate(user)}>Desactivar</button>}</div></td>
               </tr>)}
               {!loading && users.length === 0 && <tr><td colSpan={5} className="empty-users">No hay usuarios para mostrar.</td></tr>}
             </tbody>
@@ -120,9 +121,9 @@ function UserManagement() {
           <div className="form-heading"><div><p className="eyebrow">{editing === 'create' ? 'Nueva cuenta' : 'Editar acceso'}</p><h2>{editing === 'create' ? 'Agregar usuario' : 'Actualizar usuario'}</h2></div><button type="button" className="close-modal" onClick={() => setEditing(null)} aria-label="Cerrar">×</button></div>
           <label>Nombre completo<input value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} minLength={2} maxLength={120} required /></label>
           <label>Correo electrónico<input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /></label>
-          <div className="form-row"><label>Rol<select value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as AppRole })}><option value="operator">Operador</option><option value="admin">Administrador</option><option value="customer">Cliente</option></select></label><label>Teléfono<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} maxLength={30} /></label></div>
+          <div className="form-row"><label>Rol<select disabled={isEditingSelf} value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value as AppRole })}><option value="operator">Operador</option>{(isSuperadmin || isEditingSelf) && <option value="admin">{isEditingSelf && isSuperadmin ? 'Superadministrador' : 'Administrador'}</option>}<option value="customer">Cliente</option></select></label><label>Teléfono<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} maxLength={30} /></label></div>
           <label>{editing === 'create' ? 'Contraseña' : 'Nueva contraseña (opcional)'}<input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} minLength={editing === 'create' ? 10 : undefined} required={editing === 'create'} /></label>
-          {editing !== 'create' && <label className="active-field"><input type="checkbox" checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} /> Cuenta activa</label>}
+          {editing !== 'create' && <label className="active-field"><input type="checkbox" disabled={isEditingSelf} checked={form.is_active} onChange={(event) => setForm({ ...form, is_active: event.target.checked })} /> Cuenta activa</label>}
           <div className="form-actions"><button type="button" onClick={() => setEditing(null)}>Cancelar</button><button className="add-user-button" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button></div>
         </form>
       </div>}
