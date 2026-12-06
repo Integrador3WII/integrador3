@@ -65,7 +65,10 @@ const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql'
     console.log('PASS: concurrent cancellations restore stock once and create one history entry.');
     // Two independent made-to-order orders compete for the same material balance.
     const [materialQuote1,materialQuote2,materialItem1,materialItem2,receiptOperation]=Array.from({length:5},randomUUID);
-    const material=(await sql(`${session}select admin_create_material('TEL-CONC-QA','Tela concurrencia QA','m');`)).trim();
+    const material=(await sql(`${session}select admin_create_material('TEL-CONC-QA','Tela concurrencia QA','m');`))
+      .trim()
+      .split(/\r?\n/)
+      .at(-1);
 
     await sql(`${session}
       select admin_save_recipe('${variant}',jsonb_build_array(jsonb_build_object(
