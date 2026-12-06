@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../lib/adminUsers', () => ({
+  roleLabel: { admin: 'Administrador', operator: 'Operador', customer: 'Cliente' },
   listManagedUsers: mocks.listManagedUsers,
   createManagedUser: mocks.createManagedUser,
   updateManagedUser: mocks.updateManagedUser,
@@ -56,7 +57,7 @@ describe('UserManagement', () => {
   it('permite cambiar el rol y el teléfono al editar un usuario', async () => {
     mocks.listManagedUsers.mockResolvedValue([user]);
 
-    render(<UserManagement />);
+    render(<UserManagement isSuperadmin />);
 
     fireEvent.click(await screen.findByRole('button', { name: /editar/i }));
 
