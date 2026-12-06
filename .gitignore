@@ -8,3 +8,6 @@ e2e/artifacts/
 .expo/
 .DS_Store
 *.local
+cypress/videos/
+cypress/screenshots/
+cypress/downloads/

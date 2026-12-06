@@ -9,9 +9,13 @@ on:
       - 'packages/shared/**'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
+      - 'cypress/**'
+      - 'cypress.config.ts'
       - 'package.json'
       - 'package-lock.json'
+      - '.gitignore'
       - '.github/workflows/admin-web-ci.yml'
+
   push:
     branches: [main, develop]
     paths:
@@ -21,30 +25,104 @@ on:
       - 'packages/shared/**'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
+      - 'cypress/**'
+      - 'cypress.config.ts'
       - 'package.json'
       - 'package-lock.json'
+      - '.gitignore'
       - '.github/workflows/admin-web-ci.yml'
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+
       - name: Install dependencies
         run: npm ci
+
       - name: Typecheck
         run: npm run typecheck:admin
+
       - name: Unit tests
         run: npm run test:admin
-      - name: Isolated PostgreSQL contract tests
+
+      - name: Isolated database contract tests (PGlite)
         run: npm --workspace apps/admin-web run test:db
+
+      - name: PostgreSQL concurrency tests
+        run: npm --workspace apps/admin-web run test:concurrency
+
       - name: Production build
         run: npm run build:admin
+
       - name: Portal builds
         run: npm run build:portals
+
+      - name: Start servers and run Cypress
+        shell: bash
+        env:
+          CYPRESS_BASE_URL: http://127.0.0.1:5174
+          CYPRESS_CLIENT_BASE_URL: http://127.0.0.1:5175
+        run: |
+          set -e
+
+          setsid npm run dev:e2e:admin > /tmp/textilflow-admin.log 2>&1 &
+          ADMIN_PID=$!
+
+          setsid npm run dev:e2e:client > /tmp/textilflow-client.log 2>&1 &
+          CLIENT_PID=$!
+
+          cleanup() {
+            kill -- "-$ADMIN_PID" 2>/dev/null || true
+            kill -- "-$CLIENT_PID" 2>/dev/null || true
+            wait "$ADMIN_PID" 2>/dev/null || true
+            wait "$CLIENT_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+
+          wait_for_server() {
+            local url="$1"
+            local pid="$2"
+            local log="$3"
+
+            for i in $(seq 1 30); do
+              if curl --fail --silent "$url" > /dev/null; then
+                return 0
+              fi
+
+              if ! kill -0 "$pid" 2>/dev/null; then
+                cat "$log"
+                return 1
+              fi
+
+              sleep 2
+            done
+
+            cat "$log"
+            return 1
+          }
+
+          wait_for_server http://127.0.0.1:5174/ "$ADMIN_PID" /tmp/textilflow-admin.log
+          wait_for_server http://127.0.0.1:5175/ "$CLIENT_PID" /tmp/textilflow-client.log
+
+          npm run e2e:admin
+
+      - name: Upload Cypress evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cypress-evidence
+          path: |
+            cypress/videos/
+            cypress/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7

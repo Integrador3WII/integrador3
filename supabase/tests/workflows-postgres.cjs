@@ -6,15 +6,15 @@ const assert=require('node:assert/strict');
 const path=require('node:path');
 const container=`textilflow-workflows-qa-${process.pid}`;
 const password=randomUUID();
-const image=process.env.QA_POSTGRES_IMAGE||'bitnami/postgresql:latest';
+const image=process.env.QA_POSTGRES_IMAGE||'postgres:16-alpine';
 function command(args,input){return new Promise((resolve,reject)=>{const p=spawn('docker',args,{windowsHide:true,stdio:['pipe','pipe','pipe']});let out='',err='';p.stdout.on('data',c=>out+=c);p.stderr.on('data',c=>err+=c);p.on('error',reject);p.on('close',code=>code===0?resolve(out):reject(new Error(err||out)));p.stdin.end(input);});}
 const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-Atq'],s);
 (async()=>{
   let created=false;
   try{
-    await command(['run','-d','--rm','--name',container,'-e',`POSTGRESQL_PASSWORD=${password}`,image]);created=true;
+    await command(['run','-d','--rm','--name',container,'-e',`POSTGRES_PASSWORD=${password}`,image]);created=true;
     let ready=false;for(let i=0;i<60;i++){try{
-      // Bitnami starts a temporary server during setup; wait for the final PID 1.
+      // Wait for the official PostgreSQL container to finish initialization.
       if((await command(['exec',container,'cat','/proc/1/comm'])).trim()!=='postgres') throw new Error('Initialization in progress');
       await command(['exec',container,'pg_isready','-U','postgres']);ready=true;break;
     }catch{await new Promise(r=>setTimeout(r,1000));}}
@@ -63,8 +63,73 @@ const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql'
     const cancelled=JSON.parse((await sql(`select json_build_object('stock',(select quantity_available from inventory where product_variant_id='${variant}'),'releases',(select count(*) from inventory_movements where movement_type='release'),'history',(select count(*) from order_status_history where to_status='cancelled'));`)).trim());
     assert.deepEqual(cancelled,{stock:10,releases:1,history:1});
     console.log('PASS: concurrent cancellations restore stock once and create one history entry.');
+    // Two independent made-to-order orders compete for the same material balance.
+    const [materialQuote1,materialQuote2,materialItem1,materialItem2,receiptOperation]=Array.from({length:5},randomUUID);
+    const material=(await sql(`${session}select admin_create_material('TEL-CONC-QA','Tela concurrencia QA','m');`)).trim();
+
+    await sql(`${session}
+      select admin_save_recipe('${variant}',jsonb_build_array(jsonb_build_object(
+        'material_id','${material}'::uuid,
+        'quantity_per_unit',1.5,
+        'waste_percent',10
+      )));
+      select admin_receive_material('${material}','${receiptOperation}',5,'Recepcion concurrencia QA');
+
+      insert into quotes(id,customer_id) values
+        ('${materialQuote1}','${customer}'),
+        ('${materialQuote2}','${customer}');
+
+      insert into quote_items(id,quote_id,product_variant_id,quantity) values
+        ('${materialItem1}','${materialQuote1}','${variant}',2),
+        ('${materialItem2}','${materialQuote2}','${variant}',2);
+
+      update quotes set status='submitted'
+      where id in ('${materialQuote1}','${materialQuote2}');
+
+      select admin_send_quote('${materialQuote1}','[{"id":"${materialItem1}","unit_price":50}]',0,0,current_date+7);
+      select admin_send_quote('${materialQuote2}','[{"id":"${materialItem2}","unit_price":50}]',0,0,current_date+7);
+    `);
+
+    await sql(`select set_config('request.jwt.claim.sub','${customer}',false);
+      set role authenticated;
+      select respond_to_quote('${materialQuote1}',true);
+      select respond_to_quote('${materialQuote2}',true);
+      reset role;`);
+
+    const competingReservations=await Promise.allSettled([
+      sql(`begin;${session}select convert_quote_to_order('${materialQuote1}');select pg_sleep(1);commit;`),
+      new Promise(resolve=>setTimeout(resolve,100)).then(()=>
+        sql(`${session}select convert_quote_to_order('${materialQuote2}');`)
+      )
+    ]);
+
+    assert.equal(competingReservations.filter(r=>r.status==='fulfilled').length,1);
+    assert.equal(competingReservations.filter(r=>r.status==='rejected').length,1);
+
+    const rejectedReservation=competingReservations.find(r=>r.status==='rejected');
+    assert.match(rejectedReservation.reason.message,/Material insuficiente/);
+
+    const materialResult=JSON.parse((await sql(`select json_build_object(
+      'orders',(select count(*)::int from orders where quote_id in ('${materialQuote1}','${materialQuote2}')),
+      'on_hand',(select quantity_on_hand from materials where id='${material}'),
+      'reserved',(select quantity_reserved from materials where id='${material}'),
+      'available',(select quantity_on_hand-quantity_reserved from materials where id='${material}'),
+      'reserve_movements',(select count(*)::int from material_movements where material_id='${material}' and movement_type='reserve'),
+      'requirements',(select count(*)::int from order_material_requirements where material_id='${material}')
+    );`)).trim());
+
+    assert.deepEqual(materialResult,{
+      orders:1,
+      on_hand:5,
+      reserved:3.3,
+      available:1.7,
+      reserve_movements:1,
+      requirements:1
+    });
+
+    console.log('PASS: concurrent made-to-order reservations cannot oversubscribe materials (5 -> 3.3 reserved, 1.7 available).');
     await sql(`update inventory set quantity_available=5 where product_variant_id='${variant}';`);
-    const withdrawals=await Promise.allSettled([randomUUID(),randomUUID()].map(operation=>sql(`${session}select admin_record_inventory_movement('${variant}','${operation}','out',4,'Salida simultánea QA');`)));
+    const withdrawals=await Promise.allSettled([randomUUID(),randomUUID()].map(operation=>sql(`${session}select admin_record_inventory_movement('${variant}','${operation}','out',4,'Salida simultanea QA');`)));
     assert.equal(withdrawals.filter(r=>r.status==='fulfilled').length,1);assert.equal(withdrawals.filter(r=>r.status==='rejected').length,1);
     assert.equal((await sql(`select quantity_available from inventory where product_variant_id='${variant}';`)).trim(),'1');
     console.log('PASS: competing withdrawals cannot oversell stock (5 -> 1).');

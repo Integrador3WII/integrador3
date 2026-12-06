@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port 5175",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "dev:e2e": "vite --host 127.0.0.1 --port 5175 --strictPort"
   },
   "dependencies": {
     "@textilflow/shared": "*",
