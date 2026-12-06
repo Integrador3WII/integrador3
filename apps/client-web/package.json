@@ -9,7 +9,8 @@
     "test:quote": "vitest run tests/bulk-flow.test.tsx",
     "test:unit": "vitest run tests/bulk-flow.test.tsx tests/draft-and-mask.test.ts",
     "test:catalog": "node --test tests/publicCatalog.test.mjs",
-    "test:catalog:live": "node --test tests/liveCatalog.test.mjs"
+    "test:catalog:live": "node --test tests/liveCatalog.test.mjs",
+    "dev:e2e": "vite --host 127.0.0.1 --port 5175 --strictPort"
   },
   "dependencies": {
     "@textilflow/shared": "*",

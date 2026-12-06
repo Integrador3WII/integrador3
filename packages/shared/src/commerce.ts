@@ -22,7 +22,8 @@ export function deliveryDescription(method?: string | null, details: ShippingDet
   if (method !== 'delivery') return 'Recojo en taller';
   const { shipping_recipient_name, shipping_phone, shipping_address, shipping_neighborhood,
     shipping_city, shipping_department, shipping_reference } = details;
-  return ['A domicilio', shipping_recipient_name, shipping_phone, shipping_address,
+  return ['A domicilio', shipping_recipient_name, shipping_phone,
+    shipping_address?.trim() || 'Dirección no disponible',
     [shipping_neighborhood, shipping_city, shipping_department].filter(Boolean).join(', '), shipping_reference]
     .filter(Boolean).join(' · ');
 }
