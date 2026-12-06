@@ -1,28 +1,29 @@
 # Estrategia de ramas de TextilFlow
 
-Objetivo: integrar funcionalidades y correcciones mediante pull requests hacia main, conservar la trazabilidad y preparar versiones sin activar despliegues de manera accidental.
+Se usa `develop` como rama de integración de desarrollo y `main` para versiones revisadas. Las funciones y correcciones se desarrollan en ramas cortas y se integran por pull request.
 
-## Ramas y nombres
+## Ramas
 
-- `main`: línea principal compartida. Cada integración requiere revisión y pruebas. Un commit en main no implica autorización para desplegar.
-- `feature/SCRUM-<id>-descripcion`: funcionalidad o mejora, creada desde main actualizado.
-- `bugfix/SCRUM-<id>-descripcion`: corrección de un error, creada desde main actualizado. Si aún no existe el ticket, crearlo primero.
-- `release/<version>`: opcional para preparar una versión; corregir lo necesario mediante PR y volver a integrar en main. Crear etiqueta de versión únicamente después de la aceptación.
+- `develop`: integra el trabajo de los sprints; ejecutar las pruebas automáticas en cada PR y push.
+- `main`: contiene versiones revisadas a partir de develop. La integración no autoriza por sí sola un despliegue.
+- `feature/SCRUM-<id>-descripcion`: funcionalidad o mejora, creada desde develop actualizado.
+- `bugfix/SCRUM-<id>-descripcion`: corrección, creada desde develop; registrar el error y las pruebas en Jira y en el PR.
+- `release/<version>`: opcional, para preparar y revisar la versión antes de integrarla a main.
 
-## Ciclo de trabajo
+## Flujo
 
-1. Elegir una historia o error en Jira y crear la rama desde main.
-2. Realizar cambios y pruebas en commits pequeños; usar mensajes como `feat(SCRUM-29): ...` y `fix(SCRUM-32): ...`.
-3. Abrir un PR hacia main con enlace a Jira, alcance, pruebas, migraciones y riesgos. Marcar como borrador si falta validación.
-4. Resolver conflictos en la rama de trabajo, ejecutar los checks y solicitar revisión. Integrar únicamente cuando se cumplan los criterios de aceptación.
-5. Para liberar, validar QA y acordar la versión. La publicación y el despliegue son pasos separados y requieren configuración explícita.
+1. Elegir una historia o error del sprint y crear la rama desde develop.
+2. Registrar commits pequeños, por ejemplo `feat(SCRUM-29): ...` o `fix(SCRUM-14): ...`.
+3. Abrir PR hacia develop con historia, cambios, pruebas, migraciones, dependencias y riesgos. Usar borrador si faltan verificaciones.
+4. Resolver conflictos y revisar los resultados del CI. No marcar una historia como terminada sin sus criterios de aceptación.
+5. Para liberar, revisar el incremento de develop, validar QA y abrir un PR hacia main. La publicación y el despliegue son pasos separados.
 
-## Transición desde las ramas existentes
+## Transición
 
-A 6 de diciembre de 2026 la rama predeterminada es `feature/TF-201-admin-dashboard`, `main` está detrás de `develop`, y existen PR #4 a #7 abiertos. No renombrar, borrar ni reescribir ramas compartidas. Los PR #6 y #7 dependen de otras ramas; #4 y #5 presentan conflictos. Auditar cada diff y resolver sus dependencias y conflictos antes de cambiar sus destinos. Integrar el trabajo verificado a main mediante PR, preservando el historial y evitando duplicar commits. No considerar realizados los cambios locales sin publicar.
+El repositorio conserva historia y ramas existentes. La rama predeterminada todavía es `feature/TF-201-admin-dashboard`; deberá cambiarse cuando main esté actualizada y revisada. No reescribir ni borrar ramas compartidas.
 
-Antes de integrar a main, desactivar el despliegue automático por push en la configuración efectiva de GitHub Actions y verificarlo; el workflow de despliegue preparado en la rama de trabajo contiene publicación Docker y cambios de infraestructura. Después de estabilizar main, configurarla como rama predeterminada y aplicar protección y checks disponibles. No ejecutar ni fusionar infraestructura hasta revisar el flujo de publicación y obtener un candidato aceptado.
+El PR #4 se integró en develop. El PR #7 agrupa incrementos de varios sprints y permanece en revisión; su corrección #9 elimina el despliegue automático por push en el flujo propuesto. El PR #5 y el PR #6 del móvil mantienen sus dependencias y requieren resolver conflictos y validar su integración. Conservar los cambios locales que no están en GitHub.
 
 ## Jira y pruebas
 
-Vincular cada PR al ticket correspondiente; usar los sprints planificados del tablero SCRUM para agrupar acceso y catálogo, cotizaciones y pedidos, taller y calidad, e integración y aceptación. El estado de una historia refleja evidencia real, no solo la existencia de código. Ejecuciones unitarias, contratos, navegador y QA real deben distinguirse en el PR.
+El tablero SCRUM agrupa acceso y catálogo, cotizaciones y pedidos, taller y calidad, e integración y aceptación. Vincular cada PR a sus historias y distinguir pruebas unitarias, contratos, navegador y QA real. Las migraciones requieren validación en un entorno separado; fusionar código no las ejecuta.
