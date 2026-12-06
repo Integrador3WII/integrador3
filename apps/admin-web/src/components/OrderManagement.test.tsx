@@ -168,9 +168,9 @@ it('mantiene el diálogo y explica un cambio rechazado por el servidor', async (
 
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar cambio' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Estado actualizado por otra persona',
-  );
+  expect(
+    await screen.findByText('Estado actualizado por otra persona'),
+  ).toHaveAttribute('role', 'alert');
 
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 
