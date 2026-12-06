@@ -1,7 +1,5 @@
 name: Main - probar, publicar y desplegar
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       action:
