@@ -112,7 +112,7 @@ describe('Admin Web · Pedidos y cotizaciones', () => {
     cy.wait('@transition').its('request.body').should('deep.equal', {
       p_order_id: orderId, p_new_status: 'in_production', p_note: 'Inicio de producción',
     });
-    cy.contains('Estado actualizado.').should('be.visible');
+    cy.contains('Estado actualizado.').scrollIntoView().should('be.visible');
     cy.contains('Inicio de producción').scrollIntoView();
     cy.contains('Inicio de producción').should('be.visible');
   });
