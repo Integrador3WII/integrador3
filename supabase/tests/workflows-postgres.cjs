@@ -77,6 +77,7 @@ const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql'
         'waste_percent',10
       )));
       select admin_receive_material('${material}','${receiptOperation}',5,'Recepcion concurrencia QA');
+      reset role;
 
       insert into quotes(id,customer_id) values
         ('${materialQuote1}','${customer}'),
@@ -88,6 +89,7 @@ const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql'
 
       update quotes set status='submitted'
       where id in ('${materialQuote1}','${materialQuote2}');
+      set role authenticated;
 
       select admin_send_quote('${materialQuote1}','[{"id":"${materialItem1}","unit_price":50}]',0,0,current_date+7);
       select admin_send_quote('${materialQuote2}','[{"id":"${materialItem2}","unit_price":50}]',0,0,current_date+7);
