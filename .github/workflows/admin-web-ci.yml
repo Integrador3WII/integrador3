@@ -5,13 +5,6 @@ on:
   pull_request:
     paths:
       - 'apps/admin-web/**'
-      - 'cypress/**'
-      - 'cypress.config.mjs'
-      - 'cypress.portals.config.mjs'
-      - 'cypress.api.config.mjs'
-      - 'qa/**'
-      - 'docs/qa/**'
-      - 'e2e/**'
       - 'apps/client-web/**'
       - 'apps/mobile/**'
       - 'packages/shared/**'
@@ -25,8 +18,15 @@ on:
       - '.github/workflows/textilflow-docker-publish.yml'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
+      - 'cypress/**'
+      - 'cypress.config.*'
+      - 'cypress.*.config.mjs'
+      - 'qa/**'
+      - 'docs/qa/**'
+      - 'e2e/**'
       - 'package.json'
       - 'package-lock.json'
+      - '.gitignore'
       - '.github/workflows/admin-web-ci.yml'
   push:
     branches: [develop, main]
@@ -51,7 +51,16 @@ jobs:
       - name: Unit tests
         run: npm --workspace apps/admin-web run test -- --reporter=default --reporter=junit --outputFile.junit=../../test-results/admin-unit.xml
       - name: Isolated PostgreSQL contract tests
-        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=test-results/database.xml supabase/tests/catalog-inventory.test.mjs supabase/tests/admin-order-metrics.test.mjs supabase/tests/order-quote-workflows.test.mjs supabase/tests/customer-personalization.test.mjs supabase/tests/admin-order-reports.test.mjs supabase/tests/materials-validation.test.mjs supabase/tests/current-quality-workflow.test.mjs
+        run: >-
+          node --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=junit --test-reporter-destination=test-results/database.xml
+          supabase/tests/catalog-inventory.test.mjs
+          supabase/tests/admin-order-metrics.test.mjs
+          supabase/tests/order-quote-workflows.test.mjs
+          supabase/tests/customer-personalization.test.mjs
+          supabase/tests/admin-order-reports.test.mjs
+          supabase/tests/materials-validation.test.mjs
+          supabase/tests/current-quality-workflow.test.mjs
       - name: PostgreSQL concurrency integration
         run: npm --workspace apps/admin-web run test:concurrency
       - name: Production build
@@ -84,6 +93,7 @@ jobs:
           if-no-files-found: warn
 
   cypress:
+    needs: validate
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -100,7 +110,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Admin Web browser tests
-        run: npm run test:admin:e2e -- --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/admin/junit-[hash].xml,toConsole=true"
+        run: npm run test:admin:e2e -- --config-file cypress.config.mjs --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/admin/junit-[hash].xml,toConsole=true"
       - name: Customer and workshop browser tests
         if: always()
         run: npm run test:portals:e2e -- --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/portals/junit-[hash].xml,toConsole=true"
@@ -117,6 +127,63 @@ jobs:
             cypress/results/portals/
             cypress/results/api/
           if-no-files-found: warn
+
+  legacy-cypress:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Start servers and run existing portal E2E tests
+        shell: bash
+        env:
+          CYPRESS_BASE_URL: http://127.0.0.1:5174
+          CYPRESS_CLIENT_BASE_URL: http://127.0.0.1:5175
+        run: |
+          set -e
+          setsid npm run dev:e2e:admin > /tmp/textilflow-admin.log 2>&1 &
+          ADMIN_PID=$!
+          setsid npm run dev:e2e:client > /tmp/textilflow-client.log 2>&1 &
+          CLIENT_PID=$!
+          cleanup() {
+            kill -- "-$ADMIN_PID" 2>/dev/null || true
+            kill -- "-$CLIENT_PID" 2>/dev/null || true
+            wait "$ADMIN_PID" 2>/dev/null || true
+            wait "$CLIENT_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          wait_for_server() {
+            local url="$1"
+            local pid="$2"
+            local log="$3"
+            for i in $(seq 1 30); do
+              if curl --fail --silent "$url" > /dev/null; then return 0; fi
+              if ! kill -0 "$pid" 2>/dev/null; then cat "$log"; return 1; fi
+              sleep 2
+            done
+            cat "$log"
+            return 1
+          }
+          wait_for_server "$CYPRESS_BASE_URL/" "$ADMIN_PID" /tmp/textilflow-admin.log
+          wait_for_server "$CYPRESS_CLIENT_BASE_URL/" "$CLIENT_PID" /tmp/textilflow-client.log
+          npm run e2e:admin -- --spec 'cypress/e2e/admin-dashboard.cy.js,cypress/e2e/customer-portal.cy.js,cypress/e2e/materials-production.cy.js'
+      - name: Upload existing Cypress evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-legacy-cypress
+          path: |
+            cypress/videos/
+            cypress/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
 
   docker-images:
     needs: validate
