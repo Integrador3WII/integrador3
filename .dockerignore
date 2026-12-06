@@ -11,4 +11,15 @@ node_modules
 **/*.local
 e2e/artifacts
 supabase/.temp
+cypress/results
+outputs
+deliverables
+tmp
+TextilFlow-pruebas
+TextilFlow-pruebas.zip
+mobile-android-8fec676
+test-results
+infrastructure/terraform/.terraform
+**/*.tfstate*
+
 

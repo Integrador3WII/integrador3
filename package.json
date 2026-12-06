@@ -11,9 +11,25 @@
     "build:admin": "npm --workspace apps/admin-web run build",
     "test:admin": "npm --workspace apps/admin-web run test",
     "test:admin:coverage": "npm --workspace apps/admin-web run test:coverage",
+    "test:admin:e2e": "cypress run",
+    "test:admin:e2e:open": "cypress open --e2e",
+    "test:qa:chrome": "npm run test:admin:e2e -- --browser chrome && npm run test:portals:e2e -- --browser chrome && npm run test:qa:api:cypress -- --browser chrome",
+    "test:qa:open": "cypress open --e2e --browser chrome --config-file cypress.portals.config.mjs",
+    "test:qa:open:admin": "cypress open --e2e --browser chrome",
+    "test:portals:e2e": "cypress run --config-file cypress.portals.config.mjs",
+    "test:qa:browser": "node qa/browser-smoke.mjs",
+    "test:qa:api": "node --test qa/api/contracts.test.mjs",
+    "test:qa:api:cypress": "cypress run --config-file cypress.api.config.mjs",
+    "test:qa:api:open": "cypress open --e2e --browser chrome --config-file cypress.api.config.mjs",
+    "test:qa:integration": "node --test qa/api/supabase-qa.test.mjs",
+    "test:qa:trace": "node --test qa/traceability.test.mjs",
+    "test:qa:perf": "node qa/performance/run.mjs",
     "typecheck:admin": "npm --workspace apps/admin-web run typecheck",
     "dev:client": "npm --workspace apps/client-web run dev --",
     "dev:mobile": "npm --workspace apps/mobile run dev --",
     "build:portals": "npm run build --workspace apps/client-web --workspace apps/mobile"
+  },
+  "devDependencies": {
+    "cypress": "15.21.2"
   }
 }

@@ -1,0 +1,321 @@
+{
+  "requirements": [
+    [
+      "R-A01",
+      "Acceso",
+      "Como miembro del equipo, quiero iniciar y cerrar sesión para acceder al panel con mi cuenta.",
+      "Mostrar el formulario sin sesión. Admitir credenciales válidas, identificar el perfil y regresar al formulario al cerrar sesión. Rechazar credenciales inválidas con un mensaje."
+    ],
+    [
+      "R-A02",
+      "Resumen",
+      "Como administrador, quiero consultar el estado operativo del día.",
+      "Mostrar pedidos del día, pedidos en producción, entregas e importe entregado. El cálculo de día usa America/La_Paz. Permitir actualizar tras un error."
+    ],
+    [
+      "R-A03",
+      "Usabilidad",
+      "Como administrador, quiero navegar y consultar el panel desde distintos tamaños de pantalla.",
+      "Mantener operables los controles y el tema en resoluciones de escritorio y móvil."
+    ],
+    [
+      "R-A04",
+      "Catálogo",
+      "Como administrador autorizado, quiero gestionar productos, categorías, variantes e imágenes.",
+      "Mostrar SKU, talla, color, precio y estado. Validar imágenes JPG, PNG o WebP de hasta 5 MB. Restringir operaciones cuando falta permiso."
+    ],
+    [
+      "R-A05",
+      "Prendas terminadas",
+      "Como administrador, quiero registrar y consultar movimientos de prendas por SKU.",
+      "Mostrar el saldo y el historial. Confirmar entradas o salidas válidas y conservar el identificador en reintentos de resultado incierto."
+    ],
+    [
+      "R-A06",
+      "Pedidos",
+      "Como administrador, quiero consultar pedidos y seguir su avance.",
+      "Mostrar detalle, materiales e historial. Aplicar transiciones permitidas, registrar observaciones y comunicar rechazos."
+    ],
+    [
+      "R-A07",
+      "Cotizaciones",
+      "Como administrador, quiero enviar ofertas y convertir cotizaciones aprobadas en pedidos.",
+      "Enviar precios y vigencia. Mostrar el identificador de pedido al convertir y permitir consultar el diseño cuando existe."
+    ],
+    [
+      "R-A08",
+      "Materiales y producción",
+      "Como administrador, quiero recibir insumos y definir la receta por variante.",
+      "Mostrar disponible como saldo físico menos reservado. Registrar recepciones, versionar recetas con merma y distinguir fabricación de salida desde stock."
+    ],
+    [
+      "R-A09",
+      "Usuarios",
+      "Como administrador, quiero gestionar cuentas internas según mis permisos.",
+      "Listar y gestionar cuentas. Un administrador regular no tiene la opción de asignar el rol administrador al crear usuarios. El servicio define la autorización efectiva."
+    ]
+  ],
+  "cases": [
+    [
+      "CP-001",
+      "R-A01",
+      "Crítica",
+      "Acceso sin sesión",
+      "Abrir Admin Web en una ventana privada.",
+      "Se muestra Iniciar sesión. El menú y los datos del panel permanecen ocultos.",
+      "access-dashboard"
+    ],
+    [
+      "CP-002",
+      "R-A01",
+      "Alta",
+      "Credenciales incorrectas",
+      "Usar el correo de QA con una contraseña de prueba incorrecta y enviar.",
+      "Se muestra el mensaje de error y se puede reintentar desde el formulario.",
+      "access-dashboard"
+    ],
+    [
+      "CP-003",
+      "R-A01",
+      "Crítica",
+      "Inicio y cierre de sesión",
+      "Ingresar como superadministrador de QA. Ver perfil. Pulsar Salir y recargar.",
+      "Se muestra la identidad y el rol. El formulario vuelve tras salir y tras recargar.",
+      "access-dashboard"
+    ],
+    [
+      "CP-004",
+      "R-A02",
+      "Alta",
+      "Indicadores y recuperación",
+      "Simular un error de indicadores. Pulsar Actualizar resumen tras restablecer la respuesta.",
+      "El error desaparece. La respuesta de prueba muestra 15 pedidos, 4 en producción, 3 entregas y Bs 520.",
+      "access-dashboard"
+    ],
+    [
+      "CP-005",
+      "R-A03",
+      "Media",
+      "Navegación y tema móvil",
+      "Abrir a 390 × 844. Entrar en Pedidos, activar modo oscuro y volver a Resumen.",
+      "Los controles siguen visibles, el tema cambia y no hay desplazamiento horizontal de página.",
+      "access-dashboard"
+    ],
+    [
+      "CP-006",
+      "R-A04",
+      "Alta",
+      "Consultar variante",
+      "Abrir las variantes de Polera de algodón. Editar POL-AZ-M, comprobar los datos y cancelar.",
+      "Se muestran SKU, color Azul petróleo y Bs 50. El editor se cierra al cancelar.",
+      "catalog-inventory"
+    ],
+    [
+      "CP-007",
+      "R-A04",
+      "Crítica",
+      "Permiso del catálogo denegado",
+      "Abrir Catálogo con la consulta de acceso configurada para denegar permiso.",
+      "Se muestra un aviso y los productos y la acción de creación quedan ocultos.",
+      "catalog-inventory"
+    ],
+    [
+      "CP-008",
+      "R-A05",
+      "Alta",
+      "Historial de prendas",
+      "Consultar POL-AZ-M en Prendas terminadas. Abrir Historial.",
+      "Se solicita el historial del SKU correcto y se muestran motivo y saldo de 15.",
+      "catalog-inventory"
+    ],
+    [
+      "CP-009",
+      "R-A05",
+      "Crítica",
+      "Entrada de prendas",
+      "Con 15 unidades de POL-AZ-M, registrar una entrada de 5 y escribir el motivo.",
+      "Se confirma el movimiento y el saldo del SKU se actualiza a 20.",
+      "catalog-inventory"
+    ],
+    [
+      "CP-010",
+      "R-A06",
+      "Crítica",
+      "Transición e historial",
+      "Abrir ORD-000012, seleccionar En producción y escribir Inicio de producción.",
+      "Se envía el cambio del pedido correcto, aparece la confirmación y el historial muestra la observación.",
+      "orders-quotes"
+    ],
+    [
+      "CP-011",
+      "R-A06",
+      "Alta",
+      "Rechazo de transición",
+      "Intentar el cambio a En producción cuando el servicio devuelve un conflicto.",
+      "Se muestra el rechazo y se omite el aviso de actualización exitosa.",
+      "orders-quotes"
+    ],
+    [
+      "CP-012",
+      "R-A07",
+      "Crítica",
+      "Enviar oferta",
+      "Abrir COT-000021. Cambiar a Bs 45,25 el precio de POL-AZ-M y enviar.",
+      "La oferta se asocia a la cotización correcta con el precio editado. Se confirma el envío.",
+      "orders-quotes"
+    ],
+    [
+      "CP-013",
+      "R-A07",
+      "Crítica",
+      "Convertir a pedido",
+      "Abrir COT-000022 aprobada. Pulsar Convertir a pedido.",
+      "La solicitud usa el ID de la cotización y la interfaz muestra el identificador de pedido devuelto.",
+      "orders-quotes"
+    ],
+    [
+      "CP-014",
+      "R-A08",
+      "Alta",
+      "Recepción de material",
+      "Abrir Tela de algodón con 20 m físicos y 4 reservados. Recibir 2,5 m con motivo.",
+      "Se confirma la recepción y el disponible cambia de 16 a 18,5 m.",
+      "materials-users"
+    ],
+    [
+      "CP-015",
+      "R-A08",
+      "Alta",
+      "Publicar receta",
+      "Editar la receta de POL-AZ-M y publicar con 1,5 m de tela y 10 % de merma.",
+      "La receta utiliza la variante, el insumo y los valores correctos. Se confirma la nueva versión.",
+      "materials-users"
+    ],
+    [
+      "CP-016",
+      "R-A09",
+      "Alta",
+      "Roles en alta de usuario",
+      "Ingresar como administrador regular. Abrir Usuarios y Nuevo usuario.",
+      "Se lista la cuenta de prueba y el selector permite Operador y Cliente. Administrador no aparece.",
+      "materials-users"
+    ],
+    [
+      "CP-017",
+      "R-A04",
+      "Alta",
+      "Alta de producto con imagen",
+      "En QA, crear una categoría exclusiva. Crear un producto con esa categoría y adjuntar la polera negra del catálogo demo. Recargar.",
+      "La categoría y el producto persisten. La miniatura es visible después de recargar y corresponde al archivo adjunto.",
+      "Manual QA"
+    ],
+    [
+      "CP-018",
+      "R-A04",
+      "Media",
+      "Imagen de formato no admitido",
+      "En QA, editar una prenda y seleccionar un archivo de prueba de tipo GIF. Guardar.",
+      "Se muestra un error de formato y se conserva la imagen publicada para el producto.",
+      "Manual QA"
+    ],
+    [
+      "CP-019",
+      "R-A05",
+      "Crítica",
+      "Reintento de movimiento incierto",
+      "Con inventario de QA, simular pérdida de respuesta tras enviar una entrada. Recargar la pestaña y reintentar la operación pendiente.",
+      "El reintento conserva el mismo ID y el mismo contenido. El saldo y el historial reflejan un único movimiento.",
+      "Manual QA"
+    ],
+    [
+      "CP-020",
+      "R-A06",
+      "Alta",
+      "Filtrar pedidos por fecha",
+      "Sembrar pedidos a ambos lados de las 00:00 de Bolivia. En Pedidos aplicar el filtro del día indicado.",
+      "La búsqueda incluye las órdenes del día local seleccionado y excluye las del día anterior y posterior.",
+      "Manual QA"
+    ],
+    [
+      "CP-021",
+      "R-A07",
+      "Alta",
+      "Consultar un diseño personalizado",
+      "Usar una cotización de QA con una personalización ya asociada. Abrir el detalle en Admin Web.",
+      "Se muestran el diseño y los datos asociados al ítem correcto.",
+      "Manual QA"
+    ],
+    [
+      "CP-022",
+      "R-A08",
+      "Alta",
+      "Cambiar modalidad de variante",
+      "En QA, elegir una variante con receta activa y stock. Accionar Fabricar bajo pedido y recargar Materiales y producción.",
+      "La variante conserva la modalidad y se refleja en el contador de variantes bajo pedido.",
+      "Manual QA"
+    ],
+    [
+      "CP-023",
+      "R-A09",
+      "Crítica",
+      "Alta y baja de operador",
+      "Con superadministrador de QA, crear un operador exclusivo. Verificarlo en la lista, desactivarlo y recargar.",
+      "La cuenta aparece primero activa y luego inactiva. La baja conserva la fila y su historial.",
+      "Manual QA"
+    ],
+    [
+      "CP-024",
+      "R-A03",
+      "Media",
+      "Compatibilidad de navegadores",
+      "En QA, abrir Admin Web en Edge y Firefox. Repetir navegación por cada módulo a 1366 px y a 390 px.",
+      "El acceso y los controles principales permanecen utilizables y el contenido no se corta en el área visible.",
+      "Manual QA"
+    ],
+    [
+      "CP-025",
+      "R-A02",
+      "Alta",
+      "Conciliar los indicadores del día",
+      "En QA, preparar pedidos y entregas en dos días locales. Comparar los cuatro indicadores con los registros sembrados.",
+      "Los conteos e importes coinciden con los registros del día en Bolivia y el importe corresponde al valor de pedidos entregados.",
+      "Manual QA"
+    ],
+    [
+      "CP-026",
+      "R-A05",
+      "Crítica",
+      "Recuperar entrada de inventario tras perder la respuesta",
+      "Simular una respuesta HTTP 502 después de aplicar una entrada de 5 unidades. Recargar, abrir la operación pendiente y reintentar.",
+      "El reintento usa el mismo identificador y los mismos datos. El saldo pasa de 15 a 20 y se muestra un único movimiento.",
+      "catalog-inventory"
+    ],
+    [
+      "CP-027",
+      "R-A06",
+      "Crítica",
+      "Validar el motivo de cancelación",
+      "Intentar cancelar ORD-000012 con un motivo compuesto de espacios. Ingresar un motivo válido y confirmar.",
+      "El primer intento muestra un error y no envía la transición. El segundo deja el pedido cancelado y registra el motivo en el historial.",
+      "orders-quotes"
+    ],
+    [
+      "CP-028",
+      "R-A07",
+      "Alta",
+      "Corregir el precio inválido de una oferta",
+      "Introducir 45.255 en el precio unitario de COT-000021 e intentar enviar. Corregir el precio a 0 y reenviar.",
+      "El precio con tres decimales muestra un error sin enviar la oferta. Se acepta el valor de frontera 0 y la oferta aparece como enviada.",
+      "orders-quotes"
+    ],
+    [
+      "CP-029",
+      "R-A09",
+      "Alta",
+      "Gestionar un alta de usuario rechazada",
+      "Completar el alta de un operador y simular una respuesta 403 del servicio de cuentas.",
+      "Se muestra el motivo devuelto por el servicio. El formulario conserva los datos y el operador no aparece en el listado.",
+      "materials-users"
+    ]
+  ]
+}

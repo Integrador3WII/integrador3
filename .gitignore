@@ -5,6 +5,13 @@ dist/
 !.env.example
 coverage/
 e2e/artifacts/
+cypress/results/
 .expo/
 .DS_Store
 *.local
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+test-results/

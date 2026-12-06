@@ -4,7 +4,10 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
     $composeArgs = @('compose')
-    $localConfig = Join-Path $projectRoot 'apps/admin-web/.env.local'
+    $localConfig = Join-Path $projectRoot 'apps/client-web/.env.local'
+    if (!(Test-Path -LiteralPath $localConfig)) {
+        $localConfig = Join-Path $projectRoot 'apps/admin-web/.env.local'
+    }
     if (!$Demo -and (Test-Path -LiteralPath $localConfig)) {
         $composeArgs += @('--env-file', $localConfig)
     }
@@ -15,6 +18,7 @@ try {
     & docker @composeArgs up -d --build
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo construir o iniciar TextilFlow en Docker.' }
     Write-Host 'TextilFlow disponible en http://localhost:8080'
+    Write-Host 'Tienda TextilFlow disponible en http://localhost:8080/clientes/'
 } finally {
     Pop-Location
 }

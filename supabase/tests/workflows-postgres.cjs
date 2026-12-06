@@ -1,33 +1,24 @@
 // Full PostgreSQL two-session test. Creates/removes only its own disposable container.
 const {spawn}=require('node:child_process');
-const {readFile,readdir}=require('node:fs/promises');
 const {randomUUID}=require('node:crypto');
 const assert=require('node:assert/strict');
-const path=require('node:path');
 const container=`textilflow-workflows-qa-${process.pid}`;
 const password=randomUUID();
-const image=process.env.QA_POSTGRES_IMAGE||'bitnami/postgresql:latest';
+const image=process.env.QA_POSTGRES_IMAGE||'postgres:16-alpine';
 function command(args,input){return new Promise((resolve,reject)=>{const p=spawn('docker',args,{windowsHide:true,stdio:['pipe','pipe','pipe']});let out='',err='';p.stdout.on('data',c=>out+=c);p.stderr.on('data',c=>err+=c);p.on('error',reject);p.on('close',code=>code===0?resolve(out):reject(new Error(err||out)));p.stdin.end(input);});}
 const sql=s=>command(['exec','-i','-e',`PGPASSWORD=${password}`,container,'psql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-Atq'],s);
 (async()=>{
   let created=false;
   try{
-    await command(['run','-d','--rm','--name',container,'-e',`POSTGRESQL_PASSWORD=${password}`,image]);created=true;
+    await command(['run','-d','--rm','--name',container,'-e',`POSTGRES_PASSWORD=${password}`,image]);created=true;
     let ready=false;for(let i=0;i<60;i++){try{
-      // Bitnami starts a temporary server during setup; wait for the final PID 1.
+      // Wait for the final server, not the temporary initialization process.
       if((await command(['exec',container,'cat','/proc/1/comm'])).trim()!=='postgres') throw new Error('Initialization in progress');
       await command(['exec',container,'pg_isready','-U','postgres']);ready=true;break;
     }catch{await new Promise(r=>setTimeout(r,1000));}}
     assert.ok(ready,'PostgreSQL must become ready');
-    const baseline=await readFile(path.join(__dirname,'fixtures/order-quote-baseline.sql'),'utf8');
-    const migration=await readFile(path.join(__dirname,'../migrations/20261101184030_admin_order_quote_workflows.sql'),'utf8');
-    const inventoryApi=await readFile(path.join(__dirname,'../migrations/20261101185431_admin_inventory_movement_api.sql'),'utf8');
-    const migrations=path.join(__dirname,'../migrations');
-    const materialFiles=(await readdir(migrations)).filter(name=>
-      name.startsWith('20261102') || name.endsWith('_restore_order_stock_from_sales.sql')
-    ).sort();
-    const materialSql=await Promise.all(materialFiles.map(file=>readFile(path.join(migrations,file),'utf8')));
-    await sql([baseline,migration,inventoryApi,...materialSql].join('\n'));
+    const { installWorkflowDatabase } = await import('./fixtures/workflow-database.mjs');
+    await installWorkflowDatabase({ exec: sql });
     const [admin,customer,cat,product,variant,quote,item]=Array.from({length:7},randomUUID);
     await sql(`insert into auth.users values ('${admin}'),('${customer}');
       insert into profiles(id,role) values ('${admin}','admin'),('${customer}','customer');

@@ -18,7 +18,9 @@ export function CatalogGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-export function Modal({ title, children, onClose, busy = false }: { title: string; children: ReactNode; onClose: () => void; busy?: boolean }) {
+export function Modal({ title, children, onClose, busy = false, workspace = false }: {
+  title: string; children: ReactNode; onClose: () => void; busy?: boolean; workspace?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -34,7 +36,9 @@ export function Modal({ title, children, onClose, busy = false }: { title: strin
     const node = ref.current;
     if (node && !node.contains(document.activeElement)) node.focus();
   });
-  return <div className="modal-backdrop"><div className="catalog-dialog" ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+  return <div className={workspace ? 'modal-backdrop workspace-backdrop' : 'modal-backdrop'}
+    onClick={event => { if (workspace && !busy && event.target === event.currentTarget) onClose(); }}>
+    <div className={workspace ? 'catalog-dialog workspace-dialog' : 'catalog-dialog'} ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
     onKeyDown={event => {
       if (event.key === 'Escape' && !busy) { event.stopPropagation(); onClose(); }
       if (event.key === 'Tab') {
@@ -44,7 +48,9 @@ export function Modal({ title, children, onClose, busy = false }: { title: strin
         if (event.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { event.preventDefault(); last.focus(); }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
       }
-    }}><div className="catalog-dialog-heading"><h2 id={titleId}>{title}</h2><button type="button" aria-label="Cerrar diálogo" disabled={busy} onClick={onClose}>×</button></div>{children}</div></div>;
+    }}><div className="catalog-dialog-heading"><h2 id={titleId}>{title}</h2><button type="button" aria-label="Cerrar diálogo" disabled={busy} onClick={onClose}>
+      {workspace ? 'Cerrar ×' : '×'}
+    </button></div>{workspace ? <div className="workspace-dialog-body">{children}</div> : children}</div></div>;
 }
 
 export function Pagination({ page, count, onPage, busy = false }: { page: number; count: number; onPage: (page: number) => void; busy?: boolean }) {

@@ -10,6 +10,7 @@ let category, product, variant;
 before(async () => {
   await db.exec(await readFile(new URL('./fixtures/catalog-baseline.sql', import.meta.url), 'utf8'));
   await db.exec(await readFile(new URL('../migrations/20261008005250_admin_catalog_inventory.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../migrations/20261205030839_allow_garment_publication.sql', import.meta.url), 'utf8'));
   await db.query("insert into public.profiles(id,role,is_active) values ($1,'admin',true),($2,'customer',true),($3,'operator',true),($4,'admin',false)", [admin, customer, operator, inactive]);
   await db.exec('set role authenticated');
   await db.query("select set_config('request.jwt.claim.sub',$1,false)", [admin]);
@@ -44,8 +45,12 @@ test('server rejects negative price and empty name without changing existing row
   await assert.rejects(db.query("update products set name=' ' where id=$1", [product]), { code: '23514' });
   assert.equal(Number((await db.query('select base_price from product_variants where id=$1', [variant])).rows[0].base_price), 50);
 });
-test('does not publish a product without active variants', async () => {
-  await assert.rejects(db.query("insert into products(category_id,name,slug,status) values ($1,'Sin variantes','sin-variantes','active')", [category]), { code: '22023' });
+test('publishes a garment before its variants are configured', async () => {
+  const { rows: [published] } = await db.query(
+    "insert into products(category_id,name,slug,status) values ($1,'Sin variantes','sin-variantes','active') returning id,status", [category]
+  );
+  assert.equal(published.status, 'active');
+  assert.equal((await db.query('select * from product_variants where product_id=$1', [published.id])).rows.length, 0);
 });
 test('RF06 CA1: 10 plus 5 equals 15 with immutable actor/reason/result', async () => {
   await move(10);

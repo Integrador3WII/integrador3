@@ -13,7 +13,7 @@ export async function portalRpc<T>(name: string, args?: Record<string, unknown>)
   const { data, error } = await portalDb.rpc(name, args);
   if (!error) return data as T;
   if (error.code === 'PGRST202') throw new Error('Este módulo todavía no está habilitado en Supabase.');
-  if (error.code === '42501') throw new Error('Tu cuenta no tiene permiso para esta operación.');
+  if (error.code === '42501') throw Object.assign(new Error('Tu cuenta no tiene permiso para esta operación.'), { code: error.code });
   if (error.code === '22023' || error.code === 'P0001') throw new Error(error.message);
   throw new Error('No se pudo completar la operación. Verifica la conexión e inténtalo de nuevo.');
 }
@@ -28,8 +28,10 @@ export function usePortalSession() {
   return session;
 }
 
-export function PortalAuth({ allowSignUp = false }: { allowSignUp?: boolean }) {
-  const [register, setRegister] = useState(false);
+export function PortalAuth({ allowSignUp = false, initialRegister = false }: { allowSignUp?: boolean; initialRegister?: boolean }) {
+  const [showPassword,setShowPassword] = useState(false);
+  const [passwordLength,setPasswordLength] = useState(0);
+  const [register, setRegister] = useState(allowSignUp && initialRegister);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -51,7 +53,10 @@ export function PortalAuth({ allowSignUp = false }: { allowSignUp?: boolean }) {
         if (fullName.length < 2) throw new Error('Escribe tu nombre.');
         const { data, error: authError } = await portalDb.auth.signUp({
           ...credentials,
-          options: { data: { full_name: fullName }, emailRedirectTo: window.location.origin },
+          options: {
+            data: { full_name: fullName },
+            emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
+          },
         });
         if (authError) throw new Error('No se pudo crear la cuenta. Revisa el correo y la contraseña.');
         if (!data.session) setMessage('Revisa tu correo para confirmar la cuenta y luego inicia sesión.');
@@ -73,9 +78,11 @@ export function PortalAuth({ allowSignUp = false }: { allowSignUp?: boolean }) {
     <form onSubmit={submit}>
       {register && <label>Nombre completo<input name="full_name" autoComplete="name" required maxLength={120} /></label>}
       <label>Correo electrónico<input type="email" name="email" autoComplete="email" required /></label>
-      <label>Contraseña<input type="password" name="password"
+      <label>Contraseña<input type={showPassword ? "text" : "password"} name="password" onChange={e=>setPasswordLength(e.target.value.length)}
         autoComplete={register ? 'new-password' : 'current-password'}
         minLength={register ? 8 : undefined} required /></label>
+      <button type="button" className="portal-secondary" aria-pressed={showPassword} onClick={()=>setShowPassword(!showPassword)}>{showPassword?'Ocultar contraseña':'Mostrar contraseña'}</button>
+      {register && <small aria-live="polite">{passwordLength>=8?'Longitud válida':'Usa al menos 8 caracteres.'}</small>}
       <button disabled={busy}>{busy ? 'Conectando…' : register ? 'Registrarme' : 'Entrar'}</button>
     </form>
     {allowSignUp && <button type="button" className="portal-secondary" disabled={busy}

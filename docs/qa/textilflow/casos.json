@@ -1,0 +1,654 @@
+{
+  "requirements": [
+    [
+      "TF-HU-01",
+      "Cliente · Catálogo",
+      "Como visitante, quiero buscar y filtrar prendas para elegir un producto publicado.",
+      "La lista presenta solo prendas publicadas. Se puede buscar, filtrar por categoría y talla, ordenar y limpiar filtros."
+    ],
+    [
+      "TF-HU-02",
+      "Cliente · Acceso",
+      "Como cliente, quiero registrarme e iniciar o cerrar sesión para gestionar mis solicitudes.",
+      "La cuenta válida habilita el perfil. El acceso privado desaparece al salir. El registro por correo se valida en QA si está habilitado."
+    ],
+    [
+      "TF-HU-03",
+      "Cliente · Cotización",
+      "Como cliente, quiero cotizar varias prendas, tallas y colores en una sola solicitud.",
+      "La selección se conserva al recargar. Se solicita acceso antes de enviar. El reintento conserva la clave de idempotencia. La imagen admite previsualización y ausencia de foto."
+    ],
+    [
+      "TF-HU-04",
+      "Cliente · Oferta y seguimiento",
+      "Como cliente, quiero responder a ofertas y consultar mis pedidos e historial.",
+      "La respuesta acepta o rechaza una oferta enviada. Se muestra confirmación y el historial incluye los estados del pedido correspondiente."
+    ],
+    [
+      "TF-HU-05",
+      "Cliente · Perfil y entrega",
+      "Como cliente, quiero gestionar mi perfil, mi dirección de entrega y el recojo en taller.",
+      "El perfil devuelve los datos guardados. Solo el propietario puede consultarlos. La dirección queda asociada a la operación correspondiente."
+    ],
+    [
+      "TF-HU-06",
+      "Administración · Venta mayorista",
+      "Como administrador, quiero valorar cada talla de una solicitud y convertir la oferta aceptada en pedido.",
+      "La oferta conserva cantidades y precios por talla. La conversión crea un pedido una sola vez. El rechazo mantiene la cotización disponible y la base de datos consistente."
+    ],
+    [
+      "TF-HU-07",
+      "Taller · Cola y tareas",
+      "Como operario, quiero consultar mis pedidos y completar tareas para enviarlos a control de calidad.",
+      "La cola exige un rol habilitado. Una tarea ajena carece de edición. El envío a calidad requiere completar las tareas."
+    ],
+    [
+      "TF-HU-08",
+      "Taller · Calidad y entrega",
+      "Como operario, quiero enviar fotografías y observaciones para que administración revise la calidad.",
+      "La inspección queda pendiente; solamente un administrador puede aprobar o solicitar correcciones."
+    ],
+    [
+      "TF-HU-09",
+      "Usabilidad y compatibilidad",
+      "Como usuario, quiero completar el flujo desde móvil, tableta y escritorio.",
+      "Controles utilizables sin desbordamiento horizontal. La matriz contempla Chrome, Firefox y verificación manual en dispositivos."
+    ],
+    [
+      "TF-HU-10",
+      "Interoperabilidad y API",
+      "Como responsable de operación, quiero datos consistentes entre cliente, administración y taller.",
+      "Se verifican contratos de PostgreSQL/RPC, cuerpo de las solicitudes y errores. En QA se valida el protocolo HTTP real de Supabase, Auth, Storage y servicios aplicables."
+    ],
+    [
+      "TF-HU-11",
+      "Seguridad y auditoría",
+      "Como responsable de datos, quiero que cada rol vea y modifique solamente lo autorizado.",
+      "Verificar autenticación, cierre de sesión, autorización por rol y propietario, historial y actor. Validar configuración de sesión, auditoría y accesos en QA."
+    ],
+    [
+      "TF-HU-12",
+      "Rendimiento",
+      "Como equipo QA, quiero medir latencia, throughput, errores, uso de recursos y recuperación con datos sintéticos.",
+      "Evaluar PERF-01 a PERF-07. Calibrar la carga real de TextilFlow y validar los SLA en un entorno aislado con supervisión."
+    ],
+    [
+      "TF-HU-13",
+      "Automatización y regresión",
+      "Como equipo QA, quiero ejecutar suites reproducibles con evidencia por caso.",
+      "Cypress BDD abre Google Chrome y genera JUnit en CI. Mantener la cobertura UI ≥ 70 % de los casos clasificados como automatizables, trazabilidad y estabilidad < 5 % medida con ejecuciones repetidas."
+    ]
+  ],
+  "cases": [
+    [
+      "TF-CP-001",
+      "TF-HU-06",
+      "Crítica",
+      "Cypress",
+      "Oferta mayorista por talla",
+      "Abrir solicitud con M=2 y L=3. Confirmar colores y precios 50 y 70. Enviar.",
+      "La solicitud RPC incluye las dos líneas y el panel muestra Enviada al cliente.",
+      "cypress/e2e/admin/orders-quotes.cy.js"
+    ],
+    [
+      "TF-CP-002",
+      "TF-HU-06",
+      "Crítica",
+      "Cypress",
+      "Conversión rechazada",
+      "Convertir una oferta aprobada con respuesta HTTP 400 por stock.",
+      "Se ve el motivo. Se conserva el estado y sigue disponible el botón. No aparece un pedido nuevo.",
+      "cypress/e2e/admin/orders-quotes.cy.js"
+    ],
+    [
+      "TF-CP-003",
+      "R-A06",
+      "Alta",
+      "Cypress",
+      "Búsqueda avanzada de pedidos",
+      "Combinar estado entregado, nombre Ana y el día 4 de diciembre de 2026. Quitar los filtros.",
+      "La consulta usa el inicio y fin exclusivos del día de Bolivia y presenta solo coincidencias. Quitar filtros restaura el listado.",
+      "cypress/e2e/admin/orders-quotes.cy.js"
+    ],
+    [
+      "TF-CP-101",
+      "TF-HU-01",
+      "Alta",
+      "Cypress",
+      "Buscar, filtrar y ordenar",
+      "Consultar polera M y chaqueta L. Combinar filtros incompatibles. Limpiar. Ordenar y buscar algodón.",
+      "Estado vacío, recuperación y producto correcto.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-102",
+      "TF-HU-03",
+      "Crítica",
+      "Cypress",
+      "Persistencia del borrador",
+      "Añadir dos unidades como invitado. Recargar y enviar la selección.",
+      "El borrador contiene dos unidades y se abre el acceso.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-103",
+      "TF-HU-03",
+      "Crítica",
+      "Cypress",
+      "Reintento de cotización",
+      "Con un borrador de dos unidades, iniciar sesión, simular error 503 y reenviar.",
+      "La clave de idempotencia es igual y se muestra una cotización.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-104",
+      "TF-HU-04",
+      "Crítica",
+      "Cypress",
+      "Aprobar una oferta",
+      "Abrir la actividad de un cliente con oferta enviada y pedido entregado. Aprobar.",
+      "El pedido se ve y la oferta queda aprobada, sin botones de respuesta.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-105",
+      "TF-HU-04",
+      "Alta",
+      "Cypress",
+      "Rechazar una oferta",
+      "Abrir una oferta enviada y rechazar.",
+      "La API recibe la decisión y la oferta deja de aceptar acciones.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-106",
+      "TF-HU-05",
+      "Alta",
+      "Cypress",
+      "Guardar dirección",
+      "Completar el perfil con dirección en Sucre. Guardar y volver al perfil.",
+      "La ciudad devuelta sigue visible y se confirma el guardado.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-107",
+      "TF-HU-09",
+      "Alta",
+      "Cypress",
+      "Vista móvil",
+      "Completar selección de prenda en 390 × 844.",
+      "Acciones visibles y documento sin desbordamiento.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-108",
+      "TF-HU-09",
+      "Alta",
+      "Cypress",
+      "Vista tableta",
+      "Completar selección de prenda en 768 × 1024.",
+      "Acciones visibles y documento sin desbordamiento.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-109",
+      "TF-HU-09",
+      "Alta",
+      "Cypress",
+      "Vista escritorio",
+      "Completar selección de prenda en 1440 × 900.",
+      "Acciones visibles y documento sin desbordamiento.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-110",
+      "TF-HU-11",
+      "Crítica",
+      "Cypress",
+      "Cierre de sesión",
+      "Entrar en Mi perfil, cerrar sesión y recargar.",
+      "Se muestra Acceder. Desaparecen el perfil y la actividad privada.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-111",
+      "TF-HU-02",
+      "Alta",
+      "Cypress",
+      "Registro inmediato",
+      "Abrir registro, ingresar nombre, correo y contraseña ficticios y abrir el perfil.",
+      "Auth recibe el alta. El nombre de la cuenta creada aparece en Mi perfil.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-112",
+      "TF-HU-03",
+      "Alta",
+      "Cypress",
+      "Editar y quitar un borrador",
+      "Agregar dos poleras, cambiar la cantidad a cuatro y retirar la línea. Recargar.",
+      "El total cambia a cuatro y luego a cero. Se bloquea enviar una selección vacía.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-113",
+      "TF-HU-04",
+      "Crítica",
+      "Cypress",
+      "Detalle e historial de pedidos",
+      "Consultar actividad con pedidos en producción, entregados y cancelados. Abrir el historial del entregado.",
+      "Se muestran los estados, la prenda, la dirección y cinco transiciones fechadas.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-114",
+      "TF-HU-02",
+      "Alta",
+      "Cypress",
+      "Credenciales inválidas de cliente",
+      "Enviar credenciales de prueba que Auth rechaza con HTTP 400.",
+      "La interfaz pide revisar las credenciales, permite corregir y mantiene la actividad privada.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-115",
+      "TF-HU-01",
+      "Alta",
+      "Cypress",
+      "Recuperación del catálogo",
+      "Simular un 503 del catálogo y volver a consultarlo al restablecer el servicio.",
+      "Aparecen el aviso y el botón de reintento. Cuando la consulta funciona, se muestran las prendas publicadas.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-116",
+      "TF-HU-05",
+      "Alta",
+      "Cypress",
+      "Entrega sin dirección",
+      "Iniciar sesión sin dirección, elegir entrega a domicilio y enviar una selección de dos prendas.",
+      "Se solicita completar la dirección, se conserva el borrador y no se envía la solicitud.",
+      "cypress/e2e/portals/client.cy.js"
+    ],
+    [
+      "TF-CP-201",
+      "TF-HU-08",
+      "Crítica",
+      "Cypress",
+      "Producción y autorización de calidad",
+      "Completar tareas y comprobar que el servidor niega la aprobación al operario.",
+      "La decisión se rechaza y el pedido no se entrega.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-202",
+      "TF-HU-08",
+      "Crítica",
+      "Cypress",
+      "Restricción de correcciones",
+      "Intentar solicitar correcciones como operario.",
+      "El servidor rechaza la decisión y la tarea no se reabre.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-203",
+      "TF-HU-11",
+      "Crítica",
+      "Cypress",
+      "Cola protegida",
+      "Entrar en Taller con cuenta cliente. Simular el rechazo del servidor.",
+      "Se muestra falta de permiso sin datos de pedidos.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-204",
+      "TF-HU-07",
+      "Alta",
+      "Cypress",
+      "Tarea ajena",
+      "Consultar una tarea asignada a otra persona en un ancho móvil.",
+      "Se ve la asignación, no hay controles de edición y no hay desbordamiento.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-205",
+      "TF-HU-08",
+      "Crítica",
+      "Cypress",
+      "Validación y autorización",
+      "Completar la lista de control e intentar aprobar como operario.",
+      "El formulario valida la lista y el servidor rechaza la decisión del operario.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-206",
+      "TF-HU-07",
+      "Alta",
+      "Cypress",
+      "Paginación de Taller",
+      "Consultar una cola con 21 pedidos. Avanzar a la página dos y volver a la primera.",
+      "Las consultas usan desplazamientos 0 y 20. La vista muestra los registros correspondientes y bloquea avanzar desde la última página.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-207",
+      "TF-HU-07",
+      "Alta",
+      "Cypress",
+      "Localización por QR o número de pedido",
+      "Abrir el buscador de Taller, probar un código inválido y luego un payload TF1:ORD válido.",
+      "Rechaza códigos malformados o URLs y resuelve el pedido operativo sin mutar estado.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-208",
+      "TF-HU-07",
+      "Alta",
+      "Cypress",
+      "Avisos operativos internos",
+      "Abrir la bandeja de avisos, marcar un aviso como leído y navegar al pedido autorizado.",
+      "El contador se actualiza de forma idempotente y el enlace abre el pedido pasando por autorización.",
+      "cypress/e2e/portals/workshop.cy.js"
+    ],
+    [
+      "TF-CP-301",
+      "TF-HU-03",
+      "Alta",
+      "Vitest",
+      "Recuperar borrador",
+      "Cargar un borrador con M=2 y L=3.",
+      "Se recuperan los valores exactos y suman cinco unidades.",
+      "apps/client-web/tests/draft-and-mask.test.ts"
+    ],
+    [
+      "TF-CP-302",
+      "TF-HU-03",
+      "Alta",
+      "Vitest",
+      "Límites de talla y cantidad",
+      "Probar talla inválida, cantidades negativas, fraccionarias, mayores a 100000 y selección vacía.",
+      "Todas las combinaciones inválidas se descartan.",
+      "apps/client-web/tests/draft-and-mask.test.ts"
+    ],
+    [
+      "TF-CP-303",
+      "TF-HU-03",
+      "Media",
+      "Vitest",
+      "Borrador corrupto",
+      "Leer JSON inválido de almacenamiento local.",
+      "Se recupera una selección nueva utilizable.",
+      "apps/client-web/tests/draft-and-mask.test.ts"
+    ],
+    [
+      "TF-CP-304",
+      "TF-HU-03",
+      "Alta",
+      "Vitest",
+      "Empaquetar máscara",
+      "Serializar nueve píxeles y probar dos máscaras inválidas.",
+      "La máscara original se reproduce de forma exacta y los valores inválidos se rechazan.",
+      "apps/client-web/tests/draft-and-mask.test.ts"
+    ],
+    [
+      "TF-CP-305",
+      "TF-HU-03",
+      "Media",
+      "Vitest",
+      "Segmentación de prenda",
+      "Procesar una imagen 3 × 3 con fondo blanco y centro oscuro.",
+      "La máscara conserva únicamente el centro.",
+      "apps/client-web/tests/draft-and-mask.test.ts"
+    ],
+    [
+      "TF-CP-401",
+      "TF-HU-10",
+      "Crítica",
+      "Node/PGlite",
+      "Contrato de cotización y entrega",
+      "Ejecutar test:db con clientes, operador y administración ficticios.",
+      "La base comprueba reserva única, flujo de producción, calidad, entrega e historial.",
+      "supabase/tests/order-quote-workflows.test.mjs"
+    ],
+    [
+      "TF-CP-402",
+      "TF-HU-11",
+      "Crítica",
+      "Node/PGlite",
+      "Aislamiento entre propietarios y roles",
+      "Ejecutar test:db con cliente dueño, otro cliente, anónimo y perfiles inactivos.",
+      "Las funciones limitan lecturas y cambios a los roles y propietarios permitidos.",
+      "supabase/tests/customer-personalization.test.mjs"
+    ],
+    [
+      "TF-CP-403",
+      "TF-HU-11",
+      "Crítica",
+      "Node/PGlite",
+      "Historial de transición y actor",
+      "Realizar y repetir la transición del pedido en el contrato.",
+      "Exactamente un evento contiene estado, actor y observación.",
+      "supabase/tests/order-quote-workflows.test.mjs"
+    ],
+    [
+      "TF-CP-404",
+      "TF-HU-03",
+      "Alta",
+      "Playwright",
+      "Colorear prenda y manejar foto ausente",
+      "Abrir prenda, pintar tela, comparar original, guardar y simular una foto ausente.",
+      "Se conserva el sombreado y el fondo. La cotización sigue disponible sin foto.",
+      "e2e/customer-personalization.cjs"
+    ],
+    [
+      "TF-CP-405",
+      "TF-HU-10",
+      "Crítica",
+      "Playwright",
+      "Interfaz cliente y taller",
+      "Recorrer ambos portales en Chrome con contratos simulados.",
+      "Solicitud, reintento, aprobación, producción y entrega finalizan sin errores de aplicación.",
+      "e2e/portals.cjs"
+    ],
+    [
+      "TF-CP-406",
+      "TF-HU-10",
+      "Alta",
+      "Cypress API",
+      "Catálogo público HTTP",
+      "Consultar storefront_products como visitante con una prenda publicada y un borrador.",
+      "HTTP 200 con la prenda publicada y su variante. El borrador se excluye.",
+      "qa/api/scenarios.mjs"
+    ],
+    [
+      "TF-CP-407",
+      "TF-HU-11",
+      "Crítica",
+      "Cypress API",
+      "Actividad sin sesión",
+      "Invocar customer_activity sin credenciales de sesión.",
+      "HTTP 401 con código de autorización 42501. No se devuelven datos de actividad.",
+      "qa/api/scenarios.mjs"
+    ],
+    [
+      "TF-CP-408",
+      "TF-HU-11",
+      "Crítica",
+      "Cypress API",
+      "Aislamiento de cotizaciones",
+      "Consultar actividad desde dos identidades de cliente con cotizaciones sintéticas distintas.",
+      "Cada cliente recibe solo su propia cotización.",
+      "qa/api/scenarios.mjs"
+    ],
+    [
+      "TF-CP-409",
+      "TF-HU-11",
+      "Crítica",
+      "Cypress API",
+      "Autorización de la cola",
+      "Consultar staff_work_orders como cliente y como operario.",
+      "El cliente recibe HTTP 403. El operario recibe HTTP 200 y el pedido de prueba.",
+      "qa/api/scenarios.mjs"
+    ],
+    [
+      "TF-CP-410",
+      "TF-HU-06",
+      "Crítica",
+      "Cypress API",
+      "Idempotencia de cotización",
+      "Repetir una solicitud mayorista con el mismo identificador y reenviarla después con una cantidad distinta.",
+      "El reintento conserva el identificador. La modificación devuelve HTTP 400 y queda una sola cotización nueva.",
+      "qa/api/scenarios.mjs"
+    ],
+    [
+      "TF-CP-411",
+      "TF-HU-09",
+      "Alta",
+      "Playwright",
+      "Configurador con teclado",
+      "Abrir el configurador de prenda con Enter, pulsar Tab y cerrar con Escape.",
+      "El foco permanece dentro del diálogo mientras está abierto y vuelve al botón después de cerrar.",
+      "e2e/customer-personalization.cjs"
+    ],
+    [
+      "TF-CP-412",
+      "TF-HU-10",
+      "Crítica",
+      "Node/Supabase QA",
+      "Integración Auth y PostgREST",
+      "Iniciar sesión con un cliente confirmado de QA. Consultar actividad y cola de taller. Cerrar sesión y repetir la consulta privada.",
+      "Auth confirma la identidad. PostgREST devuelve la actividad, deniega la cola del taller y exige nueva autenticación tras cerrar sesión.",
+      "qa/api/supabase-qa.test.mjs"
+    ],
+    [
+      "TF-CP-413",
+      "TF-HU-10",
+      "Alta",
+      "Node/Supabase QA",
+      "Integración PostgREST y Storage",
+      "Consultar una prenda publicada en QA y descargar su foto pública de product-images.",
+      "Su ruta corresponde a una respuesta HTTP 200 con contenido de imagen y bytes.",
+      "qa/api/supabase-qa.test.mjs"
+    ],
+    [
+      "TF-CP-501",
+      "TF-HU-02",
+      "Alta",
+      "Manual QA",
+      "Confirmación real por correo",
+      "Registrar cuenta ficticia con confirmación habilitada y abrir el correo desde el buzón de QA.",
+      "El enlace vuelve a la URL autorizada y el cliente puede entrar. Repetir con enlace vencido.",
+      ""
+    ],
+    [
+      "TF-CP-502",
+      "TF-HU-10",
+      "Crítica",
+      "Manual QA",
+      "Supabase de QA y flujo real",
+      "Usar datos sintéticos para crear, aprobar, convertir y entregar una solicitud. Consultar desde otro cliente.",
+      "Auth, PostgREST, Storage, transacciones y visibilidad operan con los roles esperados. Adjuntar requerimientos, IDs y evidencia anonimizada.",
+      ""
+    ],
+    [
+      "TF-CP-503",
+      "TF-HU-09",
+      "Alta",
+      "Manual QA",
+      "Dispositivos y teclado",
+      "Revisar Windows Chrome/Firefox/Edge, Android Chrome e iOS Safari. Repetir alta y cotización con teclado.",
+      "Comprobar lector de pantalla disponible, foco visible, orden, zoom, cierre de diálogos y controles táctiles.",
+      ""
+    ],
+    [
+      "TF-CP-504",
+      "TF-HU-11",
+      "Crítica",
+      "Manual QA",
+      "Sesión y auditoría reales",
+      "Usar cuentas QA autorizadas; contrastar expiración y cierre, historial y actor, y acceso con otra cuenta de prueba.",
+      "Sesión expirada exige acceso y eventos auditados concuerdan con usuario, fecha y operación.",
+      ""
+    ],
+    [
+      "TF-CP-505",
+      "TF-HU-13",
+      "Alta",
+      "Manual QA",
+      "Conformidad de regresión",
+      "Repetir al menos dos veces los mismos casos Chrome/Firefox y comparar reportes JUnit por caso.",
+      "Se documentan resultados, reintentos inestables y cobertura; el equipo aprueba o registra desviaciones.",
+      ""
+    ],
+    [
+      "PERF-01",
+      "TF-HU-12",
+      "Alta",
+      "Node/PGlite",
+      "Línea base",
+      "Ejecutar perfil smoke y registrar las tres transacciones con un usuario virtual.",
+      "Hay mediciones p95/throughput por operación y error cero.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-02",
+      "TF-HU-12",
+      "Crítica",
+      "Node/PGlite",
+      "Carga nominal",
+      "Ejecutar la mezcla de catálogo, actividad y taller al nivel nominal de laboratorio.",
+      "p95 por operación ≤ 3 s y error < 1 %.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-03",
+      "TF-HU-12",
+      "Crítica",
+      "Node/PGlite",
+      "Pico y recuperación",
+      "Subir a 2,5 veces la carga nominal y volver al nivel inicial.",
+      "En el pico p95 ≤ 5 s y error < 3 %. Recuperación nominal antes de cinco minutos.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-04",
+      "TF-HU-12",
+      "Alta",
+      "Node/PGlite",
+      "Estrés controlado",
+      "Aumentar concurrencia hasta el límite local de la prueba o la primera degradación.",
+      "Se informa el nivel comprobado o el primer escalón que incumple, y se comprueba la recuperación.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-05",
+      "TF-HU-12",
+      "Alta",
+      "Node/PGlite",
+      "Resistencia",
+      "Medir cuatro ventanas. Usar perfil local durante cuatro horas para evaluar estabilidad prolongada.",
+      "El perfil largo limita a 10 % la variación p95 y aplica un presupuesto RSS local.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-06",
+      "TF-HU-12",
+      "Alta",
+      "Node/PGlite",
+      "Volumen de datos",
+      "Aumentar a 500 registros por tabla en smoke o a 10000 en local.",
+      "Las tres operaciones cumplen los umbrales nominales del perfil.",
+      "qa/performance/run.mjs"
+    ],
+    [
+      "PERF-07",
+      "TF-HU-12",
+      "Alta",
+      "Node/PGlite",
+      "Dependencia lenta o indisponible",
+      "Simular primero 503 y después latencia en la actividad. Medir catálogo y taller y restablecer la dependencia.",
+      "Se contabilizan los 503 esperados. La actividad se restablece y los demás servicios mantienen su SLA local.",
+      "qa/performance/run.mjs"
+    ]
+  ]
+}
