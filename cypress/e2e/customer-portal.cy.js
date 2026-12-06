@@ -10,13 +10,13 @@
   });
 
   it('muestra correctamente el encabezado del portal', () => {
-    cy.contains('TextilFlow · Portal cliente').should('be.visible');
-    cy.get('h1').should('contain.text', 'Prendas a tu medida');
+    cy.contains('TextilFlow · Colección personalizable').should('be.visible');
+    cy.get('h1').should('contain.text', 'Tu estilo.');
   });
 
   it('informa que Supabase necesita configuración', () => {
     cy.contains(
-      'Configura Supabase en el archivo de entorno para usar el portal.'
+      'El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.'
     ).should('be.visible');
   });
 
@@ -25,10 +25,10 @@
 
     cy.get('h1')
       .should('be.visible')
-      .and('contain.text', 'Prendas a tu medida');
+      .and('contain.text', 'Tu estilo.');
 
     cy.contains(
-      'Configura Supabase en el archivo de entorno para usar el portal.'
+      'El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.'
     ).should('be.visible');
   });
 
@@ -37,10 +37,10 @@
       cy.viewport(width, height);
 
       cy.get('.portal-shell').should('be.visible');
-      cy.get('.portal-header').should('be.visible');
+      cy.get('.client-header').should('be.visible');
       cy.get('h1')
         .should('be.visible')
-        .and('contain.text', 'Prendas a tu medida');
+        .and('contain.text', 'Tu estilo.');
 
       cy.get('[role="alert"]').should('be.visible');
     });
