@@ -312,7 +312,7 @@ export async function getRemoteTasksByQR(
     .toUpperCase()
     .replace(/^TF1:ORD:/, '');
 
-  if (!/^ORD-\d{6}$/.test(normalizedCode)) {
+  if (!/^ORD-\d{4,12}$/.test(normalizedCode)) {
     throw new Error(
       'Código inválido. Utiliza el formato ORD-005005.'
     );

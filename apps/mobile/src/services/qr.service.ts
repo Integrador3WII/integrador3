@@ -1,4 +1,6 @@
 import type { Task } from '../types/task';
+import { searchOperatorOrder } from './operator-data.service';
+import { adaptTaskForInterface } from '../adapters/remote-task.adapter';
 
 export type QRResult =
   | {
@@ -13,7 +15,9 @@ export type QRResult =
 export function normalizeQRCode(
   value: string
 ): string {
-  return value.trim().toUpperCase();
+  const code = value.trim().toUpperCase();
+  const orderCode = /^TF1:ORD:\s*(ORD-\d{4,12})$/.exec(code);
+  return orderCode?.[1] ?? code;
 }
 
 export function isValidQRCode(
@@ -21,7 +25,7 @@ export function isValidQRCode(
 ): boolean {
   return (
     /^TF-\d{4}-\d{3,6}$/.test(value) ||
-    /^ORD-\d{6}$/.test(value)
+    /^ORD-\d{4,12}$/.test(value)
   );
 }
 
@@ -93,7 +97,7 @@ export async function findRemoteTaskByQR(
     };
   }
 
-  if (!/^ORD-\d{6}$/.test(code)) {
+  if (!/^ORD-\d{4,12}$/.test(code)) {
     return {
       success: false,
       message: 'Código de pedido inválido.',
@@ -101,12 +105,6 @@ export async function findRemoteTaskByQR(
   }
 
   try {
-    const { searchOperatorOrder } =
-      await import('./operator-data.service');
-
-    const { adaptTaskForInterface } =
-      await import('../adapters/remote-task.adapter');
-
     const tasks = await searchOperatorOrder(
       code,
       operatorId

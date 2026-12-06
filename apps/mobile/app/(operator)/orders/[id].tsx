@@ -92,7 +92,7 @@ export default function OrderDetailScreen() {
     getHistory,
     updateStatus,
     isLoading,
-    isSaving,
+    isSaving: isSavingContext,
     error,
     reload,
   } = useTasks();
@@ -108,6 +108,8 @@ export default function OrderDetailScreen() {
 
   const [confirm, setConfirm] =
     useState(false);
+  const [savingProgress, setSavingProgress] = useState(false);
+  const isSaving = isSavingContext || savingProgress;
 
   const task = getTask(id ?? '');
 
@@ -237,6 +239,7 @@ export default function OrderDetailScreen() {
     setConfirm(false);
     setMessage('');
     setSuccess('');
+    setSavingProgress(true);
 
     try {
       if (currentTask.source === 'remote') {
@@ -269,6 +272,8 @@ export default function OrderDetailScreen() {
           ? err.message
           : 'No se pudo guardar el cambio.'
       );
+    } finally {
+      setSavingProgress(false);
     }
   }
 

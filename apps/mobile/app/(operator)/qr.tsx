@@ -141,13 +141,7 @@ export default function QRScreen() {
 
     try {
 
-      let normalized = value.trim().toUpperCase();
-
-      if (isApiMode && /^ORD-\d{6}$/.test(normalized)) {
-        normalized = 'TF1:ORD:' + normalized;
-      }
-
-      await performSearchTask(normalized);
+      await performSearchTask(value.trim());
 
     } finally {
       searchLock.current = false;
@@ -164,7 +158,7 @@ export default function QRScreen() {
     setTaskId(null);
     setMatchingTaskIds([]);
 
-    if (tasksLoading) {
+    if (!isApiMode && tasksLoading) {
       setError(
         'Los pedidos todavía se están cargando. Espera un momento.'
       );
@@ -172,7 +166,7 @@ export default function QRScreen() {
       return;
     }
 
-    if (tasksError) {
+    if (!isApiMode && tasksError) {
       setError(
         'No se pudieron cargar los pedidos. Intenta nuevamente.'
       );

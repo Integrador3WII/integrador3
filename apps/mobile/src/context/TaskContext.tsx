@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { adaptTaskForInterface } from '../adapters/remote-task.adapter';
 
 import { loadOperatorTasks } from '../services/operator-data.service';
@@ -201,12 +202,17 @@ function RemoteTaskProvider({
     useState('');
 
   const requestRef = useRef(0);
+  const refreshInFlight = useRef(false);
 
-  async function reload() {
+  async function reload(background = false) {
+    if (background && refreshInFlight.current) return;
     const requestId = ++requestRef.current;
+    refreshInFlight.current = true;
 
-    setIsLoading(true);
-    setError('');
+    if (!background) {
+      setIsLoading(true);
+      setError('');
+    }
 
     try {
       const result = operatorId
@@ -215,6 +221,7 @@ function RemoteTaskProvider({
 
       if (requestId === requestRef.current) {
         setRemoteTasks(result);
+        setError('');
       }
     } catch (err) {
       if (requestId === requestRef.current) {
@@ -228,6 +235,7 @@ function RemoteTaskProvider({
       }
     } finally {
       if (requestId === requestRef.current) {
+        refreshInFlight.current = false;
         setIsLoading(false);
       }
     }
@@ -235,9 +243,19 @@ function RemoteTaskProvider({
 
   useEffect(() => {
     void reload();
+    if (!operatorId) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') void reload(true);
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void reload(true);
+    }, 20000);
 
     return () => {
+      subscription.remove();
+      clearInterval(timer);
       requestRef.current += 1;
+      refreshInFlight.current = false;
     };
   }, [operatorId]);
 
@@ -253,7 +271,7 @@ function RemoteTaskProvider({
         remoteTasks,
         isRemote: true,
 
-        tasks: remoteTasks.map(adaptTaskForInterface),
+        tasks: remoteTasks.filter(item => item.operatorId === operatorId).map(adaptTaskForInterface),
         history: [],
         inspections: [],
 

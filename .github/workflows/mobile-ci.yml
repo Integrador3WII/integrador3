@@ -4,13 +4,8 @@ on:
   push:
     branches:
       - 'feature/**'
+      - dev
       - develop
-    paths:
-      - 'apps/mobile/**'
-      - 'packages/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/mobile-ci.yml'
 
   pull_request:
     branches:

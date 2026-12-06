@@ -32,9 +32,23 @@ export class ApiError extends Error {
 }
 
 function resolveEndpoint(endpoint: string): URL {
-  const base = new URL(
-    API_CONFIG.backendUrl.replace(/\/+$/, '') + '/'
-  );
+  if (!API_CONFIG.backendUrl) {
+    throw new ApiError(
+      'Esta operación requiere el servidor de calidad y evidencias configurado.',
+      0,
+      'INVALID_CONFIGURATION'
+    );
+  }
+  let base: URL;
+  try {
+    base = new URL(API_CONFIG.backendUrl.replace(/\/+$/, '') + '/');
+  } catch {
+    throw new ApiError(
+      'La URL del servidor de operaciones no es válida.',
+      0,
+      'INVALID_CONFIGURATION'
+    );
+  }
 
   if (
     !isAllowedBackendUrl(base) ||

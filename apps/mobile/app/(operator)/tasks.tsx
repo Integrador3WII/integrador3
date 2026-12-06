@@ -1,4 +1,5 @@
 import { matchesTaskFilter } from '../../src/services/task-filter.service';
+import { isDemoMode } from '../../src/config/api.config';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
 
 import { getInitials } from '../../src/utils/getInitials';
@@ -11,6 +12,7 @@ import {
   TextInput,
   Pressable,
   ScrollView,
+  RefreshControl,
   StyleSheet,
   ActivityIndicator,
   Modal,
@@ -362,6 +364,7 @@ export default function TasksScreen() {
         ) : (
 
           <ScrollView
+            refreshControl={<RefreshControl refreshing={isLoading} onRefresh={() => void reload()} />}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.content}
@@ -370,6 +373,7 @@ export default function TasksScreen() {
             {/* INTRODUCCIÓN */}
 
             <Text style={styles.description}>
+              {isDemoMode ? 'Modo demostración. Los pedidos de esta lista son de ejemplo.\n' : ''}
               Consulta tus pedidos asignados,
               organiza tu jornada y mantén la
               producción en movimiento.

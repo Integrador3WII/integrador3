@@ -1,5 +1,5 @@
-import { validateQualityEvidence } from '../../../src/services/quality-evidence-validation.service';
-import { validateTaskInspection } from '../../../src/services/operator-validation.service';
+import { randomUUID } from 'expo-crypto';
+import { submitRemoteQuality } from '../../../src/services/submit-quality.service';
 import { getTaskStatusLabel } from '../../../src/services/task-display.service';
 import { ROUTES as TEXTILFLOW_ROUTES } from '../../../src/navigation/routes';
 
@@ -132,6 +132,8 @@ export default function QualityScreen() {
 
   const [savedInspection, setSavedInspection] =
     useState<QualityInspection | null>(null);
+  const submissionId = useRef<string | null>(null);
+  const photoIds = useRef(new Map<string, string>());
 
   const [confirmVisible, setConfirmVisible] =
     useState(false);
@@ -372,32 +374,20 @@ export default function QualityScreen() {
       const remoteTask = getTask(id);
 
       if (remoteTask?.source === 'remote') {
-
-        const validationMessage =
-          await validateTaskInspection(
-            remoteTask.operatorId,
-            remoteTask,
-            observation.trim()
-          );
-
-        const validatedCount =
-          await validateQualityEvidence(
-            remoteTask.operatorId,
-            remoteTask,
-            [...evidenceRef.current]
-          );
-
+        const operationId = submissionId.current ?? randomUUID();
+        submissionId.current = operationId;
+        await submitRemoteQuality(remoteTask, operationId, observation.trim(), [...evidenceRef.current], photoIds.current);
+        await discardDraftEvidence();
         if (mountedRef.current) {
-          setError(
-            validationMessage +
-            ' Fotografías validadas: ' +
-            validatedCount +
-            '. No se almacenaron archivos ni inspecciones.'
-          );
-        } else {
-          await discardDraftEvidence();
+          setSavedInspection({
+            id: operationId, taskId: remoteTask.id, orderCode: remoteTask.code,
+            operatorId: remoteTask.operatorId, operatorName: 'Operario',
+            result: 'pending', observation: observation.trim(), evidence: [],
+            createdAt: new Date().toISOString(),
+          });
+          setObservation('');
+          setError('');
         }
-
         return;
       }
 
@@ -690,9 +680,9 @@ export default function QualityScreen() {
                 </Text>
 
                 <Text style={styles.description}>
-                  Guardada localmente. Pendiente de
-                  autorización administrativa.
-                  El pedido permanece en revisión.
+                  {task.source === 'remote'
+                    ? 'Enviada con sus fotografías. Pendiente de revisión en Admin Web.'
+                    : 'Guardada localmente. Pendiente de autorización administrativa.'}
                 </Text>
               </View>
             </View>

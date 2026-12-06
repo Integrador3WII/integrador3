@@ -5,7 +5,7 @@ import {
 export type AppMode = 'demo' | 'api';
 
 const configuredMode =
-  process.env.EXPO_PUBLIC_APP_MODE?.trim() || 'demo';
+  process.env.EXPO_PUBLIC_APP_MODE?.trim() || 'api';
 
 if (
   configuredMode !== 'demo' &&
