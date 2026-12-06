@@ -5,6 +5,8 @@ node_modules
 **/node_modules
 **/dist
 **/coverage
+apps/mobile/**
+!apps/mobile/package.json
 **/.env
 **/.env.*
 !.env.example

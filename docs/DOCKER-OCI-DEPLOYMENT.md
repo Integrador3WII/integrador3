@@ -1,73 +1,53 @@
-# Despliegue de TextilFlow con Docker Hub y OCI
+# Despliegue de los portales TextilFlow en OCI
 
-Nginx sirve el panel administrativo `apps/admin-web` en `/` y la tienda pública `apps/client-web` en `/clientes/`. GitHub Actions construye y publica la imagen `naticookiewii/textilflow:latest` al recibir cambios en `feature/TF-201-admin-dashboard` o en la rama de despliegue `codex/textilflow-docker-deploy`.
+El despliegue consta de dos imágenes y dos VM independientes:
 
-## 1. Probar la imagen localmente
+| Portal | Target Docker | Repositorio público Docker Hub | URL local |
+| --- | --- | --- | --- |
+| Cliente | `cliente` | `<usuario>/textilflow-cliente:sha-<commit>` | `http://localhost:8081` |
+| Administración | `admin` | `<usuario>/textilflow-admin:sha-<commit>` | `http://localhost:8080` |
 
-Desde la raíz del repositorio:
+Las imágenes runtime contienen solo el portal indicado. La app móvil/PWA de taller se conserva en el repositorio, pero no se construye ni despliega en las VM. Ambos portales usan el mismo `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; no incluir nunca `service_role` ni una clave secreta en el frontend.
+
+## Prueba local
+
+Copiar la configuración pública del mismo proyecto Supabase a un `.env.local` ignorado por Git y ejecutar:
 
 ```powershell
-docker build -t textilflow:local .
-docker run -d --name textilflow-local -p 8080:80 textilflow:local
+docker compose config
+docker compose up -d --build
 ```
 
-Abre `http://localhost:8080/` para el panel o `http://localhost:8080/clientes/` para la tienda. Para revisar que Nginx responde, ejecuta:
+Comprobar los dos portales y healthchecks:
 
 ```powershell
 curl.exe http://localhost:8080/health
+curl.exe http://localhost:8081/health
 ```
 
-En Docker Desktop se debe mostrar el contenedor `textilflow-local` en ejecución y el mapeo `8080:80`. Al terminar la captura, se puede detener y quitar con `docker rm -f textilflow-local`.
+Nginx sirve cada build en `/` y devuelve el `index.html` para rutas SPA al recargar. Los assets inexistentes devuelven 404. La ruta `/health` responde `ok`.
 
-## 2. Configurar publicación automática en Docker Hub
+## Publicación y acceso desde las VM
 
-1. Crear en Docker Hub un repositorio llamado `textilflow` (preferiblemente público para que la VM lo descargue sin iniciar sesión).
-2. En GitHub, abrir **Settings → Secrets and variables → Actions**.
-3. Crear los secretos `DOCKERHUB_USERNAME` y `DOCKERHUB_TOKEN`. El token debe ser un Access Token de Docker Hub con permiso de lectura/escritura para publicar.
-4. Para conectar la tienda al catálogo real, define `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY` (o `VITE_SUPABASE_ANON_KEY`) en **Variables → Actions** antes de construir la imagen.
-5. Subir este workflow y los cambios de la aplicación a una de las ramas configuradas. Revisar **Actions → Build and publish TextilFlow image** y luego confirmar que el repositorio muestra las etiquetas `latest` y `sha-...`.
+GitHub Actions publica en `main` los tags inmutables de cada commit. Crear los dos repositorios Docker Hub como públicos antes del primer despliegue: las VM no reciben ni almacenan credenciales de Docker Hub y hacen pull anónimo. El pipeline comprueba ese acceso antes de aprovisionar las VM. Un login en GitHub Actions por sí solo no autentica la VM.
 
-Las variables de Supabase se incorporan al bundle de frontend al construir la imagen. Nunca colocar una `service_role` key ni otra clave secreta en variables `VITE_*`: los valores `VITE_*` son visibles para los usuarios del navegador. La publicación de catálogo/inventario conectada a Supabase requiere que el proyecto backend esté configurado y que sus migraciones/RLS estén desplegadas.
+La app Cliente se despliega en `textilflow-cliente`; Administración en `textilflow-admin`. Terraform crea una IP pública para cada una y Ansible configura en cada host únicamente su imagen y Quick Tunnel. El pipeline obtiene cada IP de una salida Terraform separada y consulta el log `cloudflared` del host correspondiente, sin mezclar los logs.
 
-## 3. Descargar y ejecutar en la VM OCI
+Cloudflare Quick Tunnel no necesita token ni dominio, pero las direcciones `trycloudflare.com` son temporales y pueden cambiar al reiniciar el túnel. HTTPS es público entre navegador y Cloudflare; el origen en la VM atiende HTTP por el puerto 80.
 
-Conectarse por SSH con el usuario y la llave configurados para la instancia. Si Docker no está instalado en Ubuntu:
+## OCI, SSH y Terraform
 
-```bash
-sudo apt update
-sudo apt install -y docker.io
-sudo systemctl enable --now docker
-```
+El workflow usa Ubuntu 24.04 y prepara una VCN, subnet pública, Internet Gateway, ruta por defecto, reglas 22/80/443 y dos instancias con shape configurable. La consulta de imagen Ubuntu filtra por el shape elegido. La disponibilidad del shape y del dominio seleccionado depende de la región y capacidad de la cuenta; no puede comprobarse sin acceso a OCI.
 
-Sustituir `USUARIO_DOCKERHUB` por el usuario que publicó la imagen:
+La VM necesita una regla SSH para Ansible. `OCI_SSH_INGRESS_CIDR` es obligatorio y no tiene default; no abrir `0.0.0.0/0` para evitar configurar un runner. Los runners públicos de GitHub no ofrecen de forma general una IP de origen fija: usar un runner propio o una opción con IP fija y limitar la regla. `ssh-keyscan` es TOFU y no verifica por sí solo la identidad del servidor; fijar la huella por un canal confiable antes de producción.
 
-```bash
-sudo docker pull USUARIO_DOCKERHUB/textilflow:latest
-sudo docker run -d \
-  --name textilflow \
-  --restart unless-stopped \
-  -p 80:80 \
-  USUARIO_DOCKERHUB/textilflow:latest
-```
+El estado se guarda en el bucket y endpoint S3-compatible de la cuenta OCI nueva, con clave `textilflow/two-portals/terraform.tfstate`. Verificar los valores de tenancy, compartment, región, bucket, endpoint y claves de estado antes de permitir la ejecución desde `main`. No se reutiliza el path de estado anterior, no se suben archivos `.tfstate` al repositorio y no se ejecuta Terraform desde esta preparación.
 
-Comprobar el despliegue:
+## Actions
 
-```bash
-sudo docker ps
-curl http://localhost/health
-```
+- Cada push a `develop` y los PR ejecutan CI sin despliegue.
+- Un push a `main` ejecuta CI, comprobaciones Supabase de solo lectura, build y push de dos imágenes, `terraform plan`/`apply`, Ansible y healthchecks; el resumen reporta las dos IP y las dos URL.
+- `workflow_dispatch` únicamente ofrece destrucción con la confirmación `DESTROY TEXTILFLOW`, restringida a la rama `main` y al entorno `production-destroy`.
+- Crear los entornos `production` y `production-destroy` en GitHub; se recomienda configurar aprobación requerida.
 
-Abrir `http://IP_PUBLICA_DE_LA_VM` en el navegador. En OCI debe estar permitida la entrada TCP al puerto 80 en la Security List o NSG de la VNIC/subred y la VM debe tener conectividad pública. Para SSH, limitar el puerto 22 a la IP del equipo que se conecta.
-
-Sirve la tienda pública en `https://TU_DOMINIO/clientes/` para habilitar el envío de solicitudes desde el navegador. Agrega esa misma URL a las redirecciones permitidas de Supabase Auth si el registro requiere confirmación por correo.
-
-## 4. Evidencias para la entrega
-
-- Docker Desktop mostrando `textilflow-local` activo y el puerto `8080:80`.
-- GitHub Actions mostrando el workflow completado después de un push a `main`.
-- Docker Hub mostrando `textilflow:latest` y la etiqueta `sha-...` publicada.
-- Terminal SSH mostrando `docker pull`, `docker run` y `docker ps` en la VM.
-- Navegador abierto en `http://IP_PUBLICA_DE_LA_VM` mostrando TextilFlow.
-
-Ocultar tokens, contraseñas y llaves privadas en capturas. No es necesario mostrar credenciales API de OCI.
-
+No ejecutar `apply`, `destroy`, la publicación de imágenes ni el workflow de despliegue hasta revisar el plan y confirmar que las credenciales corresponden a la cuenta nueva.

@@ -1,16 +1,35 @@
 services:
-  web:
-    image: textilflow:local
+  admin:
+    image: textilflow-admin:local
     build:
       context: .
+      target: admin
       args:
         VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
         VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
-        VITE_SUPABASE_ANON_KEY: ${VITE_SUPABASE_ANON_KEY:-}
         VITE_STORE_CONTACT_EMAIL: ${VITE_STORE_CONTACT_EMAIL:-}
         VITE_STORE_CONTACT_WHATSAPP: ${VITE_STORE_CONTACT_WHATSAPP:-}
     ports:
       - "127.0.0.1:8080:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+  cliente:
+    image: textilflow-cliente:local
+    build:
+      context: .
+      target: cliente
+      args:
+        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
+        VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
+        VITE_STORE_CONTACT_EMAIL: ${VITE_STORE_CONTACT_EMAIL:-}
+        VITE_STORE_CONTACT_WHATSAPP: ${VITE_STORE_CONTACT_WHATSAPP:-}
+    ports:
+      - "127.0.0.1:8081:80"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]

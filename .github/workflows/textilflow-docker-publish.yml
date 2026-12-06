@@ -1,108 +1,147 @@
-name: Main - probar, publicar y desplegar
+name: Main - probar, publicar y desplegar dos portales
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
-      action:
-        description: 'Acción de infraestructura'
-        type: choice
-        options: [deploy, destroy]
-        default: deploy
-        required: true
       confirm_destroy:
         description: 'Para destruir, escribe DESTROY TEXTILFLOW'
         type: string
-        required: false
+        required: true
+
 permissions:
   contents: read
+
 concurrency:
   group: textilflow-oci-production
   cancel-in-progress: false
+
 jobs:
-  validate_request:
+  validate_destroy:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - name: Comprobar confirmación de destrucción
+      - name: Confirmar rama y destrucción
         env:
-          ACTION: ${{ inputs.action }}
+          REF: ${{ github.ref }}
           CONFIRMATION: ${{ inputs.confirm_destroy }}
         run: |
-          if [ "$ACTION" = destroy ] && [ "$CONFIRMATION" != 'DESTROY TEXTILFLOW' ]; then
-            echo '::error::Para destruir, escribe DESTROY TEXTILFLOW.'
-            exit 1
-          fi
+          test "$REF" = refs/heads/main || { echo '::error::La destrucción solo puede ejecutarse desde main.'; exit 1; }
+          test "$CONFIRMATION" = 'DESTROY TEXTILFLOW' || { echo '::error::Para destruir, escribe DESTROY TEXTILFLOW.'; exit 1; }
+
   tests:
-    needs: validate_request
-    if: github.event_name != 'workflow_dispatch' || inputs.action == 'deploy'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/admin-web-ci.yml
-  qa_live:
+
+  supabase_readonly:
     needs: tests
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      QA_SUPABASE_URL: ${{ vars.QA_SUPABASE_URL }}
-      QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
-      QA_SUPABASE_CUSTOMER_EMAIL: ${{ secrets.QA_SUPABASE_CUSTOMER_EMAIL }}
-      QA_SUPABASE_CUSTOMER_PASSWORD: ${{ secrets.QA_SUPABASE_CUSTOMER_PASSWORD }}
-      PRODUCTION_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      SUPABASE_READONLY_CUSTOMER_EMAIL: ${{ secrets.SUPABASE_READONLY_CUSTOMER_EMAIL }}
+      SUPABASE_READONLY_CUSTOMER_PASSWORD: ${{ secrets.SUPABASE_READONLY_CUSTOMER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - name: Verificar que QA es un proyecto separado
+      - name: Validate the shared Supabase configuration
         run: |
-          test -n "$QA_SUPABASE_URL" && test -n "$PRODUCTION_URL" && test -n "$QA_SUPABASE_PUBLISHABLE_KEY" && test -n "$QA_SUPABASE_CUSTOMER_EMAIL" && test -n "$QA_SUPABASE_CUSTOMER_PASSWORD" || { echo '::error::Configura las credenciales del proyecto Supabase de QA.'; exit 1; }
-          [ "${QA_SUPABASE_URL%/}" != "${PRODUCTION_URL%/}" ] || { echo '::error::QA debe usar un proyecto Supabase distinto al de producción.'; exit 1; }
+          test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_PUBLISHABLE_KEY" && test -n "$SUPABASE_READONLY_CUSTOMER_EMAIL" && test -n "$SUPABASE_READONLY_CUSTOMER_PASSWORD" || { echo '::error::Configura las variables públicas de Supabase y la cuenta de cliente de solo lectura.'; exit 1; }
       - run: npm ci
-      - name: Verificar Auth, permisos, catálogo y Storage reales en QA
-        run: npm run test:qa:integration
+      - name: Read-only Auth, PostgREST and Storage checks
+        run: npm run test:supabase:readonly
+
   docker:
-    needs: [tests, qa_live]
+    needs: [tests, supabase_readonly]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
-      image: ${{ steps.image.outputs.image }}
+      cliente_image: ${{ steps.images.outputs.cliente_image }}
+      admin_image: ${{ steps.images.outputs.admin_image }}
     steps:
       - uses: actions/checkout@v4
-      - name: Validar configuración pública
+      - name: Validate public build configuration
         env:
-          URL: ${{ vars.VITE_SUPABASE_URL }}
-          PUBLIC_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_ANON_KEY }}
-        run: test -n "$URL" && test -n "$PUBLIC_KEY" || { echo '::error::Falta URL o clave pública de Supabase.'; exit 1; }
+          SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          SUPABASE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          test -n "$SUPABASE_URL" && test -n "$SUPABASE_KEY" && test -n "$DOCKERHUB_USERNAME" || { echo '::error::Falta la configuración pública de Supabase o DOCKERHUB_USERNAME.'; exit 1; }
+      - name: Verify the two Docker Hub repositories are public before publishing
+        env:
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          set -euo pipefail
+          for repository in textilflow-cliente textilflow-admin; do
+            metadata=$(curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${repository}/")
+            printf '%s' "$metadata" | jq -e '.is_private == false' >/dev/null || { echo "::error::Docker Hub repository ${repository} must exist and be public for anonymous VM pulls."; exit 1; }
+          done
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Construir nombre de imagen inmutable
-        id: image
+      - name: Define immutable image tags
+        id: images
         env:
-          DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME }}
-        run: echo "image=${DOCKER_USER}/textilflow:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
-      - uses: docker/build-push-action@v6
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+        run: |
+          username=$(printf '%s' "$DOCKERHUB_USERNAME" | tr '[:upper:]' '[:lower:]')
+          echo "cliente_image=${username}/textilflow-cliente:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "admin_image=${username}/textilflow-admin:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      - name: Build and publish customer portal
+        uses: docker/build-push-action@v6
         with:
           context: .
+          target: cliente
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ steps.image.outputs.image }}
-            ${{ vars.DOCKERHUB_USERNAME }}/textilflow:latest
+          tags: ${{ steps.images.outputs.cliente_image }}
           build-args: |
             VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL }}
             VITE_SUPABASE_PUBLISHABLE_KEY=${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
-            VITE_SUPABASE_ANON_KEY=${{ vars.VITE_SUPABASE_ANON_KEY }}
             VITE_STORE_CONTACT_EMAIL=${{ vars.VITE_STORE_CONTACT_EMAIL }}
             VITE_STORE_CONTACT_WHATSAPP=${{ vars.VITE_STORE_CONTACT_WHATSAPP }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - name: Build and publish admin portal
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: admin
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.images.outputs.admin_image }}
+          build-args: |
+            VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL }}
+            VITE_SUPABASE_PUBLISHABLE_KEY=${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+            VITE_STORE_CONTACT_EMAIL=${{ vars.VITE_STORE_CONTACT_EMAIL }}
+            VITE_STORE_CONTACT_WHATSAPP=${{ vars.VITE_STORE_CONTACT_WHATSAPP }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Verify that both images can be pulled anonymously
+        env:
+          CLIENT_IMAGE: ${{ steps.images.outputs.cliente_image }}
+          ADMIN_IMAGE: ${{ steps.images.outputs.admin_image }}
+        run: |
+          docker logout
+          docker buildx imagetools inspect "$CLIENT_IMAGE" >/dev/null
+          docker buildx imagetools inspect "$ADMIN_IMAGE" >/dev/null
+
   provision:
     needs: docker
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     outputs:
-      ip: ${{ steps.apply.outputs.ip }}
+      cliente_ip: ${{ steps.apply.outputs.cliente_ip }}
+      admin_ip: ${{ steps.apply.outputs.admin_ip }}
     defaults:
       run:
         working-directory: infrastructure/terraform
@@ -113,9 +152,10 @@ jobs:
       TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
       TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
       TF_VAR_region: ${{ vars.OCI_REGION }}
+      TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
+      TF_VAR_ssh_ingress_cidr: ${{ vars.OCI_SSH_INGRESS_CIDR }}
       TF_VAR_shape: ${{ vars.OCI_VM_SHAPE || 'VM.Standard.E2.1.Micro' }}
       TF_VAR_availability_domain_index: ${{ vars.OCI_AD_INDEX || '0' }}
-      TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_ACCESS_KEY }}
       AWS_REGION: ${{ vars.OCI_REGION }}
@@ -127,57 +167,140 @@ jobs:
         with:
           terraform_version: '1.10.5'
           terraform_wrapper: false
-      - name: Preparar llave API y estado remoto
+      - name: Prepare OCI credentials and verify required configuration
         env:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
-          test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY"
+          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para restringir SSH.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
-          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=textilflow/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" -backend-config="skip_requesting_account_id=true" -backend-config="skip_metadata_api_check=true" -backend-config="use_path_style=true" -backend-config="skip_s3_checksum=true"
-      - name: Validar Terraform
+          terraform init -input=false \
+            -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="key=textilflow/two-portals/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_requesting_account_id=true" \
+            -backend-config="skip_metadata_api_check=true" \
+            -backend-config="use_path_style=true" \
+            -backend-config="skip_s3_checksum=true"
+      - name: Validate Terraform
         run: terraform validate
-      - name: Preparar plan de infraestructura
-        run: terraform plan -input=false -out="$RUNNER_TEMP/textilflow.tfplan"
-      - name: Crear o actualizar infraestructura
+      - name: Plan and apply the two-VM infrastructure
         id: apply
         run: |
+          umask 077
+          terraform plan -input=false -out="$RUNNER_TEMP/textilflow.tfplan"
           terraform apply -input=false "$RUNNER_TEMP/textilflow.tfplan"
-          echo "ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+          echo "cliente_ip=$(terraform output -raw cliente_public_ip)" >> "$GITHUB_OUTPUT"
+          echo "admin_ip=$(terraform output -raw admin_public_ip)" >> "$GITHUB_OUTPUT"
+
   deploy:
     needs: [docker, provision]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
-      - name: Instalar Ansible
+      - name: Install Ansible
         run: pipx install 'ansible-core==2.18.6'
-      - name: Configurar VM y contenedores
+      - name: Prepare separate inventory and deploy the portals
         env:
           SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
-          TARGET_IP: ${{ needs.provision.outputs.ip }}
-          TEXTILFLOW_IMAGE: ${{ needs.docker.outputs.image }}
+          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
+          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
+          CLIENT_IMAGE: ${{ needs.docker.outputs.cliente_image }}
+          ADMIN_IMAGE: ${{ needs.docker.outputs.admin_image }}
         run: |
-          test -n "$SSH_PRIVATE_KEY" && test -n "$TARGET_IP"
+          set -euo pipefail
+          test -n "$SSH_PRIVATE_KEY" && test -n "$CLIENT_IP" && test -n "$ADMIN_IP"
           umask 077
-          mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/textilflow
-          for i in {1..30}; do ssh-keyscan -H "$TARGET_IP" >> ~/.ssh/known_hosts 2>/dev/null && break || sleep 10; done
-          test -s ~/.ssh/known_hosts
-          printf '[web]\n%s ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/textilflow\n' "$TARGET_IP" > "$RUNNER_TEMP/inventory"
-          ansible-playbook -i "$RUNNER_TEMP/inventory" infrastructure/ansible/deploy.yml
-          echo "IP pública: http://$TARGET_IP" >> "$GITHUB_STEP_SUMMARY"
-          URL=''
-          for i in {1..12}; do
-            URL=$(ssh -i ~/.ssh/textilflow ubuntu@"$TARGET_IP" "sudo docker compose -f /opt/textilflow/compose.yml logs --no-color cloudflared" | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)
-            [ -n "$URL" ] && break
-            sleep 5
+          key_path="$RUNNER_TEMP/textilflow"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          inventory="$RUNNER_TEMP/inventory"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_path"
+          : > "$known_hosts"
+          for target in "$CLIENT_IP" "$ADMIN_IP"; do
+            for attempt in {1..30}; do
+              if ssh-keyscan -H "$target" >> "$known_hosts" 2>/dev/null; then break; fi
+              sleep 10
+            done
           done
-          test -n "$URL" || { echo '::error::Cloudflare no generó una URL; revisar los logs del túnel.'; exit 1; }
-          echo "URL temporal Cloudflare: $URL" >> "$GITHUB_STEP_SUMMARY"
+          test -s "$known_hosts"
+          {
+            printf '[clients]\ncliente ansible_host=%s app_dir=/opt/textilflow-cliente portal_name=cliente portal_image=%s\n\n' "$CLIENT_IP" "$CLIENT_IMAGE"
+            printf '[admins]\nadmin ansible_host=%s app_dir=/opt/textilflow-admin portal_name=admin portal_image=%s\n\n' "$ADMIN_IP" "$ADMIN_IMAGE"
+            printf '[all:vars]\nansible_user=ubuntu\nansible_ssh_private_key_file=%s\nansible_ssh_common_args="-o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes"\n' "$key_path" "$known_hosts"
+          } > "$inventory"
+          ansible-playbook -i "$inventory" infrastructure/ansible/deploy.yml
+      - name: Read each tunnel URL from its own VM
+        id: urls
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
+          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
+        run: |
+          set -euo pipefail
+          key_path="$RUNNER_TEMP/textilflow"
+          known_hosts="$RUNNER_TEMP/known_hosts"
+          tunnel_url() {
+            local target="$1"
+            local compose_file="$2"
+            local url=''
+            for attempt in {1..12}; do
+              url=$(ssh -i "$key_path" \
+                -o "UserKnownHostsFile=$known_hosts" \
+                -o StrictHostKeyChecking=yes \
+                -o ConnectTimeout=10 \
+                "ubuntu@$target" \
+                "sudo docker compose -f $compose_file logs --no-color cloudflared" 2>/dev/null \
+                | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1 || true)
+              if [ -n "$url" ]; then printf '%s' "$url"; return 0; fi
+              sleep 5
+            done
+            return 1
+          }
+          client_url=$(tunnel_url "$CLIENT_IP" /opt/textilflow-cliente/compose.yml) || { echo '::error::No se obtuvo la URL del túnel del portal de clientes.'; exit 1; }
+          admin_url=$(tunnel_url "$ADMIN_IP" /opt/textilflow-admin/compose.yml) || { echo '::error::No se obtuvo la URL del túnel del panel administrativo.'; exit 1; }
+          echo "cliente_url=$client_url" >> "$GITHUB_OUTPUT"
+          echo "admin_url=$admin_url" >> "$GITHUB_OUTPUT"
+      - name: Check both public health endpoints
+        env:
+          CLIENT_URL: ${{ steps.urls.outputs.cliente_url }}
+          ADMIN_URL: ${{ steps.urls.outputs.admin_url }}
+        run: |
+          set -euo pipefail
+          for endpoint in "$CLIENT_URL/health" "$ADMIN_URL/health"; do
+            healthy=false
+            for attempt in {1..12}; do
+              if curl --fail --silent --output /dev/null "$endpoint"; then healthy=true; break; fi
+              sleep 5
+            done
+            test "$healthy" = true || { echo '::error::Un portal no respondió por su URL de Cloudflare.'; exit 1; }
+          done
+      - name: Publish deployment endpoints
+        env:
+          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
+          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
+          CLIENT_URL: ${{ steps.urls.outputs.cliente_url }}
+          ADMIN_URL: ${{ steps.urls.outputs.admin_url }}
+        run: |
+          {
+            echo '## TextilFlow desplegado'
+            echo
+            echo '| Portal | IP pública | URL Cloudflare temporal |'
+            echo '| --- | --- | --- |'
+            echo "| Cliente | $CLIENT_IP | $CLIENT_URL |"
+            echo "| Administración | $ADMIN_IP | $ADMIN_URL |"
+            echo
+            echo 'Las URL trycloudflare.com son temporales y pueden cambiar al reiniciar cada túnel.'
+          } >> "$GITHUB_STEP_SUMMARY"
+
   destroy:
-    needs: validate_request
-    if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy' && inputs.confirm_destroy == 'DESTROY TEXTILFLOW'
+    needs: validate_destroy
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: production-destroy
     defaults:
@@ -189,13 +312,25 @@ jobs:
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: '1.10.5'
-      - name: Preparar llave API y estado remoto
+          terraform_wrapper: false
+      - name: Prepare OCI credentials and initialize the two-portal state
         env:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
-          test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY"
+          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para destruir con el mismo estado.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
-          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=textilflow/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" -backend-config="skip_requesting_account_id=true" -backend-config="skip_metadata_api_check=true" -backend-config="use_path_style=true" -backend-config="skip_s3_checksum=true"
-      - name: Destruir recursos administrados por Terraform
+          terraform init -input=false \
+            -backend-config="bucket=$STATE_BUCKET" \
+            -backend-config="key=textilflow/two-portals/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
+            -backend-config="skip_credentials_validation=true" \
+            -backend-config="skip_region_validation=true" \
+            -backend-config="skip_requesting_account_id=true" \
+            -backend-config="skip_metadata_api_check=true" \
+            -backend-config="use_path_style=true" \
+            -backend-config="skip_s3_checksum=true"
+      - name: Destroy only resources in the two-portal state
         run: terraform destroy -input=false -auto-approve

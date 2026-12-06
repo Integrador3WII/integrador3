@@ -516,9 +516,9 @@
       "Crítica",
       "Node/Supabase QA",
       "Integración Auth y PostgREST",
-      "Iniciar sesión con un cliente confirmado de QA. Consultar actividad y cola de taller. Cerrar sesión y repetir la consulta privada.",
+      "Iniciar sesión con el cliente confirmado de solo lectura del proyecto configurado. Consultar actividad y cola de taller. Cerrar sesión y repetir la consulta privada.",
       "Auth confirma la identidad. PostgREST devuelve la actividad, deniega la cola del taller y exige nueva autenticación tras cerrar sesión.",
-      "qa/api/supabase-qa.test.mjs"
+      "qa/api/supabase-readonly.test.mjs"
     ],
     [
       "TF-CP-413",
@@ -526,9 +526,9 @@
       "Alta",
       "Node/Supabase QA",
       "Integración PostgREST y Storage",
-      "Consultar una prenda publicada en QA y descargar su foto pública de product-images.",
+      "Consultar una prenda publicada y descargar su foto pública de product-images.",
       "Su ruta corresponde a una respuesta HTTP 200 con contenido de imagen y bytes.",
-      "qa/api/supabase-qa.test.mjs"
+      "qa/api/supabase-readonly.test.mjs"
     ],
     [
       "TF-CP-501",

@@ -7,8 +7,11 @@ variable "region" { type = string }
 variable "ssh_public_key" { type = string }
 variable "ssh_ingress_cidr" {
   type        = string
-  description = "CIDR permitted to reach port 22; hosted GitHub runners require an appropriate reachable range."
-  default     = "0.0.0.0/0"
+  description = "CIDR permitted to reach port 22. Scope this to a fixed-IP runner or other trusted source."
+  validation {
+    condition     = can(cidrhost(var.ssh_ingress_cidr, 0))
+    error_message = "ssh_ingress_cidr must be a valid CIDR block."
+  }
 }
 variable "availability_domain_index" {
   type    = number

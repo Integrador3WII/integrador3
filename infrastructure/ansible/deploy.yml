@@ -1,33 +1,44 @@
 ---
-- name: Preparar Ubuntu y desplegar TextilFlow
-  hosts: web
+- name: Deploy TextilFlow customer and admin portals
+  hosts: clients:admins
   become: true
   gather_facts: false
-  vars:
-    app_dir: /opt/textilflow
-    image_name: "{{ lookup('env', 'TEXTILFLOW_IMAGE') }}"
   tasks:
-    - name: Validar imagen recibida
+    - name: Validate portal deployment settings
       ansible.builtin.assert:
-        that: image_name is match('^[a-zA-Z0-9._/-]+:sha-[a-f0-9]+$')
-    - name: Esperar SSH y cloud-init
+        that:
+          - portal_name in ['cliente', 'admin']
+          - portal_image is match('^[a-z0-9._-]+/textilflow-(cliente|admin):sha-[a-f0-9]{40}$')
+          - app_dir == '/opt/textilflow-' ~ portal_name
+
+    - name: Wait for SSH and cloud-init
       ansible.builtin.wait_for_connection:
         timeout: 600
-    - name: Esperar configuración inicial de Ubuntu
+
+    - name: Wait for cloud-init to finish
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
-    - name: Instalar Docker y utilidades de red
+
+    - name: Install Docker and network utilities
       ansible.builtin.apt:
-        name: [docker.io, docker-compose-v2, git, iptables, iptables-persistent, ca-certificates]
+        name:
+          - docker.io
+          - docker-compose-v2
+          - git
+          - iptables
+          - iptables-persistent
+          - ca-certificates
         state: present
         update_cache: true
         cache_valid_time: 3600
-    - name: Activar Docker
+
+    - name: Enable Docker
       ansible.builtin.service:
         name: docker
         enabled: true
         state: started
-    - name: Permitir HTTP y HTTPS en el firewall de la VM
+
+    - name: Allow HTTP and HTTPS in the VM firewall
       ansible.builtin.iptables:
         chain: INPUT
         protocol: tcp
@@ -37,29 +48,35 @@
         rule_num: '1'
       loop: ['80', '443']
       register: firewall_rules
-    - name: Guardar reglas de firewall
+
+    - name: Persist firewall rules
       ansible.builtin.command: netfilter-persistent save
       when: firewall_rules.changed
       changed_when: true
-    - name: Crear directorio del proyecto
+
+    - name: Create portal deployment directory
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
         mode: '0755'
-    - name: Configurar servicios
+
+    - name: Configure portal and its Cloudflare Quick Tunnel
       ansible.builtin.template:
         src: compose.yml.j2
         dest: "{{ app_dir }}/compose.yml"
         mode: '0644'
-    - name: Descargar imagen publicada
+
+    - name: Pull the portal image
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", pull]
       changed_when: true
-    - name: Iniciar aplicación y túnel temporal
+
+    - name: Start the portal and its tunnel
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", up, -d, --remove-orphans, --wait]
       changed_when: true
-    - name: Comprobar respuesta HTTP local
+
+    - name: Check the portal HTTP health endpoint
       ansible.builtin.uri:
         url: http://127.0.0.1/health
         status_code: 200

@@ -15,13 +15,21 @@ on:
       - 'apps/client-web/**'
       - 'apps/mobile/**'
       - 'packages/shared/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'deploy/**'
+      - 'infrastructure/**'
+      - 'docs/CI-CD-TEXTILFLOW.md'
+      - 'docs/DOCKER-OCI-DEPLOYMENT.md'
+      - '.github/workflows/textilflow-docker-publish.yml'
       - 'supabase/migrations/**'
       - 'supabase/tests/**'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/admin-web-ci.yml'
   push:
-    branches: [dev, develop]
+    branches: [develop, main]
 
 jobs:
   validate:
@@ -109,3 +117,54 @@ jobs:
             cypress/results/portals/
             cypress/results/api/
           if-no-files-found: warn
+
+  docker-images:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build customer portal image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: cliente
+          load: true
+          tags: textilflow-cliente:ci
+      - name: Smoke-test customer image
+        run: |
+          set -euo pipefail
+          docker run -d --name textilflow-cliente-ci -p 127.0.0.1:8081:80 textilflow-cliente:ci
+          trap 'docker rm -f textilflow-cliente-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8081/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8081/health | grep -qx 'ok'
+          curl --fail --silent http://127.0.0.1:8081/ | grep -qi 'TextilFlow'
+          curl --fail --silent http://127.0.0.1:8081/cotizaciones/nueva | grep -qi 'TextilFlow'
+          docker exec textilflow-cliente-ci test ! -e /usr/share/nginx/html/taller
+          docker exec textilflow-cliente-ci test ! -e /usr/share/nginx/html/manifest.webmanifest
+      - name: Build admin portal image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: admin
+          load: true
+          tags: textilflow-admin:ci
+      - name: Smoke-test admin image
+        run: |
+          set -euo pipefail
+          docker run -d --name textilflow-admin-ci -p 127.0.0.1:8080:80 textilflow-admin:ci
+          trap 'docker rm -f textilflow-admin-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8080/health | grep -qx 'ok'
+          curl --fail --silent http://127.0.0.1:8080/ | grep -qi 'TextilFlow'
+          curl --fail --silent http://127.0.0.1:8080/pedidos/abiertos | grep -qi 'TextilFlow'
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/clientes
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/taller
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/manifest.webmanifest

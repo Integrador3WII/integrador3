@@ -90,16 +90,16 @@ Los avisos en contexto de TextilFlow se prueban con los casos vinculados a REQ-0
 | npm run test:qa:browser | Recorridos en Chrome e interacción con teclado. |
 | npm run test:qa:perf -- --transport direct | Siete escenarios del perfil corto e informe de latencia local. |
 | npm run test:qa:perf -- --profile local | Perfil completo con resistencia de cuatro horas, más las otras fases de carga. |
-| npm run test:qa:integration | Dos comprobaciones automatizadas contra Auth, PostgREST y Storage del proyecto de QA. |
+| npm run test:supabase:readonly | Dos comprobaciones de solo lectura contra Auth, PostgREST y Storage del proyecto configurado. |
 
-La integración real requiere las variables QA_SUPABASE_URL, QA_SUPABASE_PUBLISHABLE_KEY, QA_SUPABASE_CUSTOMER_EMAIL y QA_SUPABASE_CUSTOMER_PASSWORD. Usa un cliente confirmado y una prenda publicada con foto en el bucket product-images. La revisión de aceptación conserva los casos manuales de confirmación por correo y auditoría, y verifica Edge, Android Chrome y Safari en iOS.
+La comprobación real usa `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y los secrets `SUPABASE_READONLY_CUSTOMER_EMAIL`/`SUPABASE_READONLY_CUSTOMER_PASSWORD` del único proyecto configurado. Lee el usuario autenticado, la actividad del cliente (máximo una fila), permisos de denegación, catálogo público y una foto pública de `product-images`; no modifica registros ni ejecuta seeds o migraciones. Requiere un cliente confirmado de privilegios mínimos y una prenda publicada con foto. La revisión manual conserva la confirmación por correo, auditoría, Edge y pruebas en dispositivos.
 <!-- page -->
 ### F.8. Corrida de ambientes complementarios del 4 de diciembre de 2026
 
 | Comprobación | Estado | Resultado observado |
 | --- | --- | --- |
 | Concurrencia PostgreSQL | Bloqueada | Docker Desktop se intentó iniciar. WSL devolvió acceso denegado y el motor Linux quedó detenido. La suite terminó antes de crear el contenedor de prueba. |
-| TF-CP-412 y TF-CP-413 | Bloqueadas | La suite se detuvo en la validación de QA_SUPABASE_URL. El proyecto vinculado a la aplicación solo presentó la rama principal. |
+| TF-CP-412 y TF-CP-413 | Bloqueadas en esa corrida histórica | La versión de la prueba de entonces exigía variables `QA_SUPABASE_*`; esta dependencia se eliminó después. La comprobación actual usa el proyecto compartido y es solo de lectura, pero aún requiere ejecutar la suite con una cuenta de mínimos privilegios. |
 | TF-CP-501, TF-CP-502 y TF-CP-504 | Pendientes | Los casos requieren un ambiente Supabase de QA, usuarios de prueba y acceso al buzón de confirmación o a la evidencia de auditoría correspondiente. |
 | TF-CP-503 | Parcial | Chrome aprobó el flujo con vista móvil emulada, teclado y restauración de foco. Firefox y Edge cerraron durante el arranque. Android e iOS físicos quedan pendientes. |
 | TF-CP-505 | Parcial | Se ejecutaron dos veces los recorridos Playwright del cliente y Taller en Chrome con datos sintéticos. Pasaron las dos corridas. La comparación JUnit de Cypress entre Chrome y Firefox queda pendiente. |

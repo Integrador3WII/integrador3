@@ -1,72 +1,88 @@
-# Pruebas y despliegue de TextilFlow
+# CI/CD de TextilFlow
 
-## Qué ejecuta cada rama
+## Flujo por rama
 
-- Un push a `dev` o `develop` ejecuta `.github/workflows/admin-web-ci.yml`, sin filtros de rutas. También se ejecuta en las solicitudes de cambio que afecten al proyecto. El workflow ejecuta pruebas unitarias, contratos SQL con PGlite, compilaciones, trazabilidad, contratos API simulados, rendimiento aislado y Cypress en Chrome y Firefox.
-- Un push a `main` llama al mismo workflow; si todas las tareas pasan, exige las pruebas de lectura contra un proyecto Supabase de QA independiente. Solo después publica en Docker Hub, aplica Terraform y configura la VM con Ansible.
-- En Actions se pueden descargar `textilflow-unit-integration-results` (JUnit), los artefactos `textilflow-cypress-*` (JUnit y capturas) y `textilflow-performance-smoke`. Los detalles también aparecen en los logs de cada tarea.
-- Las pruebas SQL son de integración en una base local aislada PGlite. Cypress intercepta peticiones: no demuestra por sí solo integración real ni sustituye las pruebas en QA. La app Expo Android es otro proyecto en `mobile-android-8fec676`; sus pruebas y su workflow deben subirse al repositorio móvil. La web `/taller/` no es la app Expo.
-- Hay más de 15 pruebas en cada grupo web: 71 unitarias admin, 57 SQL aisladas (48 existentes y 9 de materiales), y más de 15 casos de navegador definidos. Los totales pueden cambiar. La ejecución en este entorno no pudo confirmar Cypress: inicialmente no encontró el ejecutable en su caché aislada y, al indicar la caché del usuario, terminó sin ejecutar las pruebas. Hasta comprobarlo en Actions o localmente no se puede afirmar que las E2E pasan. La suite antigua de taller web todavía simula aprobación por el operario y **no certifica** el flujo actual Expo/administrador.
+- Los pull requests y cada push a `develop` ejecutan `.github/workflows/admin-web-ci.yml`. Incluye typecheck, pruebas unitarias, contratos PostgreSQL aislados, concurrencia, builds web, contratos API simulados, Cypress y build/smoke tests de las dos imágenes Docker. No despliega ni accede a Supabase real.
+- Cada push a `main` ejecuta primero ese CI y después las comprobaciones Supabase de solo lectura, publica dos imágenes inmutables, aplica un plan Terraform y configura ambas VM con Ansible.
+- El único disparador manual del workflow de publicación es `workflow_dispatch` para destruir. Solo funciona en `main` y requiere escribir `DESTROY TEXTILFLOW`; no se ejecutó.
+- Los artefactos de CI incluyen resultados JUnit, evidencia Cypress y mediciones de rendimiento. Un test Cypress usa respuestas interceptadas y no equivale a E2E real.
 
-## Configuración en GitHub
+## Dos imágenes y dos máquinas
 
-En **Settings → Secrets and variables → Actions**, crear estas variables del repositorio:
+El Dockerfile tiene targets independientes `cliente` y `admin`. Cada imagen contiene únicamente el `dist` del portal correspondiente y Nginx con fallback SPA y `/health`; las fuentes y assets de la app móvil/PWA no se copian al runtime.
 
-| Variable | Valor |
-|---|---|
-| `VITE_SUPABASE_URL` | URL del proyecto Supabase de la aplicación |
-| `VITE_SUPABASE_PUBLISHABLE_KEY` | Clave publicable o anon de ese proyecto |
-| `QA_SUPABASE_URL` | URL de un proyecto Supabase **distinto**, con migraciones y datos de QA |
-| `QA_SUPABASE_PUBLISHABLE_KEY` | Clave publicable o anon del proyecto de QA |
-| `OCI_REGION` | Región OCI, por ejemplo `sa-santiago-1` |
-| `OCI_STATE_BUCKET` | Nombre de un bucket privado ya creado para el estado |
-| `OCI_STATE_S3_ENDPOINT` | Endpoint compatible con S3 de Object Storage, por ejemplo `https://NAMESPACE.compat.objectstorage.sa-santiago-1.oraclecloud.com` |
-| `DOCKERHUB_USERNAME` | Usuario de Docker Hub; se utiliza también para construir el nombre público de la imagen |
-| `VITE_STORE_CONTACT_EMAIL` y `VITE_STORE_CONTACT_WHATSAPP` | Opcionales |
+Docker Hub publica:
 
-Crear estos **Secrets** del repositorio:
+- `<DOCKERHUB_USERNAME>/textilflow-cliente:sha-<commit>`
+- `<DOCKERHUB_USERNAME>/textilflow-admin:sha-<commit>`
 
-| Secret | Contenido |
-|---|---|
-| `DOCKERHUB_TOKEN` | Token de acceso de Docker Hub |
-| `QA_SUPABASE_CUSTOMER_EMAIL`, `QA_SUPABASE_CUSTOMER_PASSWORD` | Cuenta de cliente del proyecto QA |
-| `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_COMPARTMENT_OCID` | Identificadores OCI |
-| `OCI_FINGERPRINT`, `OCI_API_PRIVATE_KEY` | Huella y contenido completo de la clave privada de API OCI |
-| `OCI_SSH_PUBLIC_KEY`, `OCI_SSH_PRIVATE_KEY` | Par SSH dedicado para entrar como `ubuntu` a la VM |
-| `OCI_STATE_ACCESS_KEY_ID`, `OCI_STATE_SECRET_ACCESS_KEY` | Customer Secret Key de OCI con acceso al bucket de estado |
+Los repositorios deben ser públicos: las VM hacen `docker compose pull` sin login. El workflow verifica que los tags se puedan leer anónimamente antes de crear infraestructura. Si se necesitan privados, habrá que implementar credenciales limitadas de lectura en ambas VM; el login de Actions no las autentica.
 
-Preparar una prenda publicada con foto en QA. El workflow comprueba autenticación, permisos de cliente, catálogo y Storage, y rechaza la misma URL para QA y aplicación. No registrar una `service_role` como clave pública. Las claves Vite son públicas y se incorporan a la imagen; las demás nunca deben incorporarse al contenedor ni al repositorio.
+Terraform crea una VCN, subnet pública, Internet Gateway, rutas, reglas de red y dos Ubuntu 24.04: `textilflow-cliente` y `textilflow-admin`. Las salidas `cliente_public_ip` y `admin_public_ip` alimentan grupos separados de Ansible (`clients` y `admins`). El backend remoto usa el bucket S3-compatible configurado y la clave `textilflow/two-portals/terraform.tfstate`; el bucket y las claves deben pertenecer a la cuenta OCI nueva. El bucket no lo crea Terraform. Ningún `.tfstate` ni plan se guarda en Git.
 
-Crear en GitHub los entornos `production` y `production-destroy`; configurar revisores obligatorios si se desea una aprobación en GitHub. Los datos anteriores deben estar disponibles para los jobs. No poner el estado de Terraform en el repositorio. El bucket debe existir antes de ejecutar; Terraform no lo crea. El backend S3 de OCI configurado aquí no activa bloqueo distribuido: la concurrencia de GitHub serializa este workflow, pero no protege frente a ejecuciones Terraform desde otra máquina o repositorio. No ejecutar simultáneamente desde otros lugares.
+Ansible espera SSH y cloud-init, instala Docker/Compose/Git/iptables, persiste reglas 80/443, crea `/opt/textilflow-cliente` y `/opt/textilflow-admin`, descarga la imagen indicada por el inventario, arranca el portal y un Quick Tunnel independiente, y comprueba `/health`.
 
-## Recursos y exposición
+El workflow consulta el log del túnel del host Cliente y del host Admin por separado. Sus URL `trycloudflare.com` son temporales y pueden cambiar al reiniciar el túnel. HTTPS termina en Cloudflare; el origen atiende HTTP en el puerto 80. Quick Tunnel no requiere un token de Cloudflare ni un dominio propio.
 
-Terraform prepara VCN, subnet pública, Internet Gateway, rutas, lista de seguridad e instancia Ubuntu 24.04. Su forma predeterminada es `VM.Standard.E2.1.Micro`; la disponibilidad depende de la región y de la capacidad de OCI. Los puertos 80 y 443 se permiten tanto en OCI como en la VM; SSH se abre al CIDR `ssh_ingress_cidr` (por defecto `0.0.0.0/0`, necesario para runners públicos variables: restringirlo y usar un runner con IP fija cuando sea posible).
+## Configuración de GitHub Actions
 
-Ansible instala Docker, Compose, Git e iptables, conserva reglas y ejecuta la imagen inmutable publicada junto a Cloudflare Quick Tunnel. La dirección `trycloudflare.com` es **temporal y puede cambiar** al reiniciar; no es un dominio propio ni una URL estable. Se registra en el resumen de Actions. HTTPS lo termina Cloudflare para esa URL; el origen expone HTTP en el puerto 80 y no se configura TLS directo en 443. Para una dirección estable, configurar un dominio y un túnel Cloudflare con nombre antes de considerarlo producción.
+Los nombres son referencias requeridas por el workflow; su presencia en Settings debe verificarse allí. No guardar valores en archivos del repositorio.
 
-El workflow obtiene la clave SSH del servidor mediante `ssh-keyscan` durante la conexión inicial; eso no autentica su huella frente a un atacante de red. Para mayor seguridad, verificar y fijar la huella mediante un canal confiable. Mantener actualizada la imagen `cloudflare/cloudflared:latest` y evaluar fijarla por digest antes de producción.
+### Variables
 
-## Destruir infraestructura
+| Nombre | Origen/uso |
+| --- | --- |
+| `VITE_SUPABASE_URL` | URL del único proyecto Supabase de la aplicación |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | Clave publicable de ese proyecto; nunca `service_role` |
+| `VITE_STORE_CONTACT_EMAIL`, `VITE_STORE_CONTACT_WHATSAPP` | Datos de contacto opcionales definidos por el negocio |
+| `DOCKERHUB_USERNAME` | Usuario Docker Hub que publica ambas imágenes |
+| `OCI_REGION` | Región de la cuenta OCI nueva |
+| `OCI_VM_SHAPE` | Opcional; default `VM.Standard.E2.1.Micro`, confirmar disponibilidad |
+| `OCI_AD_INDEX` | Opcional; índice de dominio de disponibilidad, default `0` |
+| `OCI_SSH_INGRESS_CIDR` | CIDR de origen restringido para SSH; obligatorio, sin default abierto |
+| `OCI_STATE_BUCKET`, `OCI_STATE_S3_ENDPOINT` | Bucket privado y endpoint S3-compatible de Object Storage en la cuenta nueva |
 
-En **Actions → Main - probar, publicar y desplegar → Run workflow**, seleccionar la rama `main`, elegir `destroy` y escribir exactamente `DESTROY TEXTILFLOW`. Se ejecuta `terraform destroy` únicamente sobre lo registrado en ese estado. El job usa el entorno `production-destroy`; la destrucción no borra el bucket de estado, Docker Hub ni Supabase. Es una operación irreversible sobre la VM y su contenido.
+### Secrets
+
+| Nombre | Origen/uso |
+| --- | --- |
+| `SUPABASE_READONLY_CUSTOMER_EMAIL`, `SUPABASE_READONLY_CUSTOMER_PASSWORD` | Cuenta confirmada de cliente con permisos mínimos, solo para las comprobaciones de lectura |
+| `DOCKERHUB_TOKEN` | Access Token Docker Hub con permiso de escritura para publicar |
+| `OCI_TENANCY_OCID`, `OCI_USER_OCID`, `OCI_COMPARTMENT_OCID`, `OCI_FINGERPRINT`, `OCI_API_PRIVATE_KEY` | Identidad y llave API de OCI nueva |
+| `OCI_SSH_PUBLIC_KEY`, `OCI_SSH_PRIVATE_KEY` | Par dedicado para Ansible; la pública autoriza la VM |
+| `OCI_STATE_ACCESS_KEY_ID`, `OCI_STATE_SECRET_ACCESS_KEY` | Customer Secret Key con acceso al bucket de estado nuevo |
+
+El test remoto usa `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`, no credenciales QA ni un segundo proyecto. Solo inicia sesión localmente, consulta `auth.getUser`, llama `customer_activity` con límite 1, verifica que `staff_work_orders` y una llamada anónima sean denegadas, lee el catálogo público y descarga una imagen pública de `product-images`. No inserta, actualiza ni elimina datos; no ejecuta seeds ni migraciones. Usar una cuenta cliente confirmada sin privilegios administrativos. La contraseña y el email se guardan como Actions secrets.
+
+Crear los entornos `production` y `production-destroy`; se recomienda requerir revisión humana en ambos. Verificar los nombres de variables/secrets, la identidad de la cuenta, el bucket/end-point y el shape antes de permitir que `main` active el pipeline. Los valores actuales no se pueden inferir de los nombres.
+
+## Seguridad y límites
+
+- Las variables `VITE_*` y la clave publicable se incrustan en JavaScript y son visibles en el navegador; nunca usar `service_role` ni secret keys.
+- No se exige una segunda instancia Supabase de QA. Las pruebas unitarias, SQL/PGlite, PostgreSQL desechable y Cypress interceptado siguen siendo aislados.
+- `OCI_SSH_INGRESS_CIDR` es obligatorio. Los runners hospedados públicos no tienen un origen fijo confiable por defecto; no usar `0.0.0.0/0` como solución de producción. Preferir un runner con IP fija o propio y restringir el CIDR.
+- `ssh-keyscan` registra la primera clave de host que observa (TOFU); no verifica independientemente la identidad del servidor. Antes de producción, fijar/verificar la huella por un canal confiable.
+- El puerto 443 está permitido en OCI/iptables como se solicita, pero el contenedor Nginx sirve HTTP; el túnel cifra el tramo público hasta Cloudflare.
+- El backend OCI S3-compatible no ofrece bloqueo distribuido configurado aquí. La concurrencia serializa este workflow, pero no protege contra Terraform ejecutado fuera de Actions.
+- El estado remoto debe ser independiente del estado de la cuenta anterior. No ejecutar el workflow desde `main` hasta revisar credenciales, bucket, entorno, plan y reglas de red.
 
 ## Comprobaciones locales
 
+Desde PowerShell en `C:\INTEGRADOR3`:
+
 ```powershell
-cd C:\INTEGRADOR3
 npm ci
+npm run typecheck:admin
 npm run test:admin
 npm --workspace apps/client-web run test:unit
 npm --workspace apps/admin-web run test:db
-npm run test:qa:trace
+npm --workspace apps/admin-web run test:concurrency
+npm run test:qa:api
 npm run test:admin:e2e -- --browser chrome
 npm run test:portals:e2e -- --browser chrome
 npm run test:qa:api:cypress -- --browser chrome
-npm run build:admin
-npm run build:portals
+docker compose config
+docker compose up -d --build
 ```
 
-Cypress requiere su ejecutable instalado y un navegador; `npm ci` suele descargarlo. Para la prueba de concurrencia, iniciar Docker y ejecutar `npm --workspace apps/admin-web run test:concurrency`; usa un contenedor desechable. Las pruebas de QA remoto necesitan las variables `QA_SUPABASE_*` y no deben apuntar a la base compartida como si fuera un entorno de pruebas. Las pruebas aisladas incluyen un fixture del flujo de calidad que aplica las migraciones recientes y verifica QR, reasignación, evidencias y autorización. Estas pruebas no sustituyen una prueba integral contra un proyecto Supabase de QA.
-
-Queda pendiente validar en GitHub el primer workflow con los secretos configurados, la disponibilidad del shape en OCI, Terraform/Ansible y el túnel. Ninguna de esas operaciones se ha ejecutado con estas credenciales durante la preparación local.
+`npm run test:supabase:readonly` es opcional localmente y contacta el proyecto configurado. No ejecutarlo sin entender que hará únicamente las lecturas descritas arriba y sin usar la cuenta de mínimos privilegios.

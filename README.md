@@ -62,7 +62,7 @@ npm run dev:mobile  # http://localhost:5176
 npm run build:portals
 ```
 
-Con Docker, `./deploy/Start-Local.ps1` construye el panel en `http://localhost:8080/` y la tienda pública en `http://localhost:8080/clientes/`. Si Supabase Auth envía correos de confirmación, agrega la URL completa de la tienda a las URLs de redirección permitidas.
+Con Docker, `./deploy/Start-Local.ps1` construye el panel en `http://localhost:8080/` y el portal de clientes en `http://localhost:8081/`. Ambos usan el mismo proyecto y la misma clave publicable de Supabase.
 
 - Cliente puede explorar el catálogo publicado, registrarse, cotizar varias variantes con notas, responder a una oferta y consultar sus pedidos. Supabase Auth debe permitir el registro y la URL de retorno si se usa confirmación por correo. El cliente elige recojo en taller o entrega a una dirección guardada. Las indicaciones adicionales se guardan como notas para el taller.
 - Taller usa cuentas activas de operador o administrador. Desde el móvil se inicia la producción, se completan tareas, se registra la revisión de medidas, acabados y personalización, y se marca la entrega. Una devolución de calidad reabre las tareas completadas del pedido. La PWA se puede instalar desde el navegador en HTTPS y requiere conexión para operar.
@@ -82,7 +82,7 @@ npm run test:qa:api:open    # Contratos HTTP de API
 
 Para ejecutar las suites de interfaz y API en Chrome desde la terminal, usa `npm run test:qa:chrome`. Las pruebas de interfaz levantan Vite y usan respuestas simuladas. Las de API hacen solicitudes HTTP a funciones RPC sobre una base PGlite aislada.
 
-`npm run test:qa:api` comprueba los mismos contratos de API con transporte directo. Para comprobar Auth, PostgREST y Storage de un ambiente real de QA, configura las variables descritas en el apéndice F.7 del plan y ejecuta `npm run test:qa:integration`.
+`npm run test:qa:api` comprueba los mismos contratos de API con transporte directo. `npm run test:supabase:readonly` comprueba Auth, permisos de PostgREST, catálogo público y descarga de una imagen en el proyecto configurado. Es una verificación real de solo lectura: requiere una cuenta cliente confirmada con privilegios mínimos y no ejecuta mutaciones, seeds ni migraciones. Consulta [CI/CD](docs/CI-CD-TEXTILFLOW.md) antes de ejecutarla.
 
 ```bash
 npm run typecheck:admin
