@@ -67,6 +67,6 @@ npm run build:admin
 npm run build:portals
 ```
 
-Cypress requiere su ejecutable instalado y un navegador; `npm ci` suele descargarlo. Para la prueba de concurrencia, iniciar Docker y ejecutar `npm --workspace apps/admin-web run test:concurrency`; usa un contenedor desechable. Las pruebas de QA remoto necesitan las variables `QA_SUPABASE_*` y no deben apuntar a la base compartida como si fuera un entorno de pruebas. Las pruebas aisladas utilizan un fixture y no aplican todas las migraciones del 6 de diciembre: todavía hay que ampliar la cobertura de calidad, evidencias y roles del flujo móvil actual.
+Cypress requiere su ejecutable instalado y un navegador; `npm ci` suele descargarlo. Para la prueba de concurrencia, iniciar Docker y ejecutar `npm --workspace apps/admin-web run test:concurrency`; usa un contenedor desechable. Las pruebas de QA remoto necesitan las variables `QA_SUPABASE_*` y no deben apuntar a la base compartida como si fuera un entorno de pruebas. Las pruebas aisladas incluyen un fixture del flujo de calidad que aplica las migraciones recientes y verifica QR, reasignación, evidencias y autorización. Estas pruebas no sustituyen una prueba integral contra un proyecto Supabase de QA.
 
 Queda pendiente validar en GitHub el primer workflow con los secretos configurados, la disponibilidad del shape en OCI, Terraform/Ansible y el túnel. Ninguna de esas operaciones se ha ejecutado con estas credenciales durante la preparación local.
