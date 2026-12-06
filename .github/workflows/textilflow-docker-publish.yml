@@ -1,5 +1,7 @@
 name: Main - probar, publicar y desplegar
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       action:
@@ -111,6 +113,8 @@ jobs:
       TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
       TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
       TF_VAR_region: ${{ vars.OCI_REGION }}
+      TF_VAR_shape: ${{ vars.OCI_VM_SHAPE || 'VM.Standard.E2.1.Micro' }}
+      TF_VAR_availability_domain_index: ${{ vars.OCI_AD_INDEX || '0' }}
       TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
       AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_ACCESS_KEY }}
@@ -133,10 +137,12 @@ jobs:
           terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=textilflow/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" -backend-config="skip_requesting_account_id=true" -backend-config="skip_metadata_api_check=true" -backend-config="use_path_style=true" -backend-config="skip_s3_checksum=true"
       - name: Validar Terraform
         run: terraform validate
+      - name: Preparar plan de infraestructura
+        run: terraform plan -input=false -out="$RUNNER_TEMP/textilflow.tfplan"
       - name: Crear o actualizar infraestructura
         id: apply
         run: |
-          terraform apply -input=false -auto-approve
+          terraform apply -input=false "$RUNNER_TEMP/textilflow.tfplan"
           echo "ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
   deploy:
     needs: [docker, provision]
