@@ -1,6 +1,9 @@
-import { apiRequest } from '../api/api.client';
-import { getMobileEndpoint } from '../config/mobile-endpoints';
 import { getActiveAccessToken } from './active-session.service';
+
+import {
+  querySupabase,
+  querySupabaseRows,
+} from './remote-operator.service';
 
 export interface RemoteHistoryItem {
   id: string;
@@ -10,14 +13,14 @@ export interface RemoteHistoryItem {
   created_at: string;
 }
 
-interface RemoteHistoryResponse {
-  taskId: string;
-  orderId: string;
-  history: RemoteHistoryItem[];
-  total: number;
-  limit: number;
-  scope: 'order';
+interface AssignedTask {
+  id: string;
+  order_id: string;
+  assigned_to: string;
 }
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loadRemoteHistory(
   operatorId: string,
@@ -25,62 +28,103 @@ export async function loadRemoteHistory(
   orderId: string
 ): Promise<RemoteHistoryItem[]> {
 
-  const token = await getActiveAccessToken(operatorId);
-
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId)) {
-    throw new Error('Identificador de tarea inválido.');
+  if (
+    !UUID_PATTERN.test(operatorId) ||
+    !UUID_PATTERN.test(taskId) ||
+    !UUID_PATTERN.test(orderId)
+  ) {
+    throw new Error('Identificadores inválidos.');
   }
 
-  const response = await apiRequest<RemoteHistoryResponse>(
-    `${getMobileEndpoint('history')}?taskId=${taskId}`,
+  const token = await getActiveAccessToken(
+    operatorId
+  );
+
+  const tasks = await querySupabase<AssignedTask[]>(
+    'production_tasks',
     {
-      accessToken: token,
-    }
+      select: 'id,order_id,assigned_to',
+      id: `eq.${taskId}`,
+      order_id: `eq.${orderId}`,
+      assigned_to: `eq.${operatorId}`,
+      limit: '1',
+    },
+    token
   );
 
   if (
-    response.taskId !== taskId ||
-    response.orderId !== orderId ||
-    response.scope !== 'order' ||
-    !Array.isArray(response.history) ||
-    response.total !== response.history.length
+    !Array.isArray(tasks) ||
+    tasks.length !== 1 ||
+    tasks[0].id !== taskId ||
+    tasks[0].order_id !== orderId ||
+    tasks[0].assigned_to !== operatorId
   ) {
-    throw new Error('Historial remoto inválido.');
+    throw new Error(
+      'No tienes autorización para consultar este pedido.'
+    );
   }
 
-  for (const item of response.history) {
+  const history =
+    await querySupabaseRows<RemoteHistoryItem>(
+      'order_status_history',
+      {
+        select: [
+          'id',
+          'order_id',
+          'from_status',
+          'to_status',
+          'created_at',
+        ].join(','),
+        order_id: `eq.${orderId}`,
+        order: 'created_at.desc,id.asc',
+      },
+      token
+    );
+
+  for (const item of history) {
     if (
+      !item ||
       !item.id ||
       item.order_id !== orderId ||
       typeof item.to_status !== 'string' ||
       typeof item.created_at !== 'string' ||
       !Number.isFinite(Date.parse(item.created_at))
     ) {
-      throw new Error('Registro de historial inválido.');
+      throw new Error(
+        'Registro de historial inválido.'
+      );
     }
   }
 
-  return response.history;
+  return history;
 }
 
 export function getRemoteOrderStatusLabel(
   status: string | null
 ): string {
+
   switch (status) {
     case null:
       return 'Estado inicial';
+
     case 'confirmed':
       return 'Confirmado';
+
     case 'in_production':
       return 'En producción';
+
     case 'quality_check':
       return 'Control de calidad';
+
     case 'ready':
       return 'Listo';
+
     case 'delivered':
       return 'Entregado';
+
     case 'cancelled':
       return 'Cancelado';
+
     default:
       return status;
   }

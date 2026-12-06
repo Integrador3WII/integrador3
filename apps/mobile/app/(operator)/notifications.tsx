@@ -4,6 +4,13 @@ import { ROUTES as TEXTILFLOW_ROUTES } from '../../src/navigation/routes';
 
 import { useState } from 'react';
 
+import { useAuth } from '../../src/context/AuthContext';
+
+import TaskCard from
+  '../../src/components/operator/TaskCard';
+
+import type { Task } from '../../src/types/task';
+
 import {
   View,
   Text,
@@ -88,6 +95,11 @@ export default function NotificationsScreen() {
 
   const router = useRouter();
 
+  const { operator } = useAuth();
+
+  const [selectedOrderId, setSelectedOrderId] =
+    useState<string | null>(null);
+
   const {
     summary,
     unreadCount,
@@ -102,6 +114,9 @@ export default function NotificationsScreen() {
 
   const {
     getTask,
+    tasks,
+    isLoading: tasksLoading,
+    error: tasksError,
     reload: reloadTasks,
   } = useTasks();
 
@@ -280,26 +295,84 @@ export default function NotificationsScreen() {
   // ABRIR PEDIDO RELACIONADO
   // ========================================
 
+
+  function getOrderId(task: Task): string | undefined {
+    return (
+      task as Task & {
+        orderId?: string;
+        remote?: { orderId?: string };
+      }
+    ).orderId ?? (
+      task as Task & {
+        remote?: { orderId?: string };
+      }
+    ).remote?.orderId;
+  }
+
+  function openAuthorizedTask(task: Task) {
+    if (
+      !operator ||
+      tasksLoading ||
+      tasksError ||
+      task.operatorId !== operator.id ||
+      !getTask(task.id)
+    ) {
+      setActionError(
+        'La tarea no está disponible o no está autorizada.'
+      );
+
+      return;
+    }
+
+    setSelectedOrderId(null);
+
+    router.push({
+      pathname: TEXTILFLOW_ROUTES.orderDetail,
+      params: {
+        id: task.id,
+      },
+    });
+  }
+
   async function handleOpenTask(
     notification: OperatorNotification
   ) {
-
-    if (
-      busy ||
-      !notification.taskId
-    ) {
+    if (busy) {
       return;
     }
 
     setActionError('');
+    setSelectedOrderId(null);
 
-    const task =
-      getTask(notification.taskId);
+    if (
+      !operator ||
+      notification.operatorId !== operator.id
+    ) {
+      setActionError('Notificación no autorizada.');
+      return;
+    }
 
-    if (!task) {
-
+    if (tasksLoading || tasksError) {
       setActionError(
-        'El pedido relacionado ya no está disponible o no está autorizado.'
+        'Actualiza las tareas antes de abrir el pedido.'
+      );
+
+      return;
+    }
+
+    const matches = tasks.filter(item =>
+      item.operatorId === operator.id &&
+      (
+        notification.taskId
+          ? item.id === notification.taskId
+          : Boolean(notification.orderId) &&
+            getOrderId(item) === notification.orderId
+      )
+    );
+
+    if (matches.length === 0) {
+      setActionError(
+        'El pedido relacionado no tiene tareas disponibles para tu cuenta.'
       );
 
       return;
@@ -308,37 +381,27 @@ export default function NotificationsScreen() {
     setActionBusy(true);
 
     try {
-
       if (!notification.isRead) {
-
-        await markAsRead(
-          notification.id
-        );
+        await markAsRead(notification.id);
       }
 
-      router.push({
+      if (matches.length === 1) {
+        openAuthorizedTask(matches[0]);
+        return;
+      }
 
-        pathname:
-          TEXTILFLOW_ROUTES.orderDetail,
-
-        params: {
-          id: task.id,
-        },
-      });
+      setSelectedOrderId(
+        notification.orderId ?? null
+      );
 
     } catch (err) {
-
       setActionError(
-
         err instanceof Error
-
           ? err.message
-
           : 'No se pudo abrir el pedido.'
       );
 
     } finally {
-
       setActionBusy(false);
     }
   }
@@ -802,7 +865,77 @@ export default function NotificationsScreen() {
             </View>
           )}
 
+
+          {selectedOrderId &&
+            operator &&
+            !tasksLoading &&
+            !tasksError && (
+
+            <View style={{
+              backgroundColor: C.surface,
+              borderRadius: 18,
+              borderWidth: 1,
+              borderColor: C.border,
+              padding: 16,
+              marginBottom: 16,
+              gap: 12,
+            }}>
+
+              <Text style={{
+                fontFamily: F.bold,
+                fontSize: 20,
+                color: C.primary,
+              }}>
+                Tareas del pedido
+              </Text>
+
+              <Text style={{
+                fontFamily: F.regular,
+                fontSize: 13,
+                color: C.secondary,
+              }}>
+                Selecciona la tarea que deseas gestionar.
+              </Text>
+
+              {tasks
+                .filter(item =>
+                  item.operatorId === operator.id &&
+                  getOrderId(item) === selectedOrderId
+                )
+                .map(item => (
+                  <TaskCard
+                    key={item.id}
+                    task={item}
+                    onPress={() =>
+                      openAuthorizedTask(item)
+                    }
+                  />
+                ))}
+
+              <Pressable
+                onPress={() =>
+                  setSelectedOrderId(null)
+                }
+                style={{
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: C.background,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{
+                  color: C.primary,
+                  fontFamily: F.bold,
+                }}>
+                  Cerrar selector
+                </Text>
+              </Pressable>
+
+            </View>
+          )}
+
           {/* CARGANDO */}
+
 
           {isLoading ? (
 
@@ -925,7 +1058,7 @@ export default function NotificationsScreen() {
 
             <Text style={styles.infoText}>
               {isApiMode
-                ? 'Se muestran hasta 100 avisos recientes. El contador principal incluye todos los avisos sin leer. Las acciones de lectura son de validación y no guardan cambios.'
+                ? 'Consulta tus notificaciones. Los cambios de lectura se guardan en tu cuenta.'
                 : 'Los avisos corresponden únicamente a tus pedidos y actividades de producción.'}
             </Text>
 

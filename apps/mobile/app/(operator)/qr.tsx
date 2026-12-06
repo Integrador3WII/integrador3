@@ -127,7 +127,12 @@ export default function QRScreen() {
 
   // BUSCAR PEDIDO
 
+
+  const [matchingTaskIds, setMatchingTaskIds] =
+    useState<string[]>([]);
+
   const searchLock = useRef(false);
+
 
   async function searchTask(value: string) {
     if (searchLock.current) return;
@@ -135,18 +140,29 @@ export default function QRScreen() {
     searchLock.current = true;
 
     try {
-      await performSearchTask(value);
+
+      let normalized = value.trim().toUpperCase();
+
+      if (isApiMode && /^ORD-\d{6}$/.test(normalized)) {
+        normalized = 'TF1:ORD:' + normalized;
+      }
+
+      await performSearchTask(normalized);
+
     } finally {
       searchLock.current = false;
     }
   }
 
   async function performSearchTask(value: string) {
+
+
     closeCamera();
 
     setError('');
     setNotice('');
     setTaskId(null);
+    setMatchingTaskIds([]);
 
     if (tasksLoading) {
       setError(
@@ -191,7 +207,20 @@ export default function QRScreen() {
         await reload();
       }
 
+
+      if (
+        'matchingTasks' in result &&
+        Array.isArray(result.matchingTasks) &&
+        result.matchingTasks.length > 1
+      ) {
+        setMatchingTaskIds(
+          result.matchingTasks.map(item => item.id)
+        );
+        return;
+      }
+
       setTaskId(result.task.id);
+
     } else {
       setError(result.message);
     }
@@ -207,6 +236,7 @@ export default function QRScreen() {
     setError('');
     setNotice('');
     setTaskId(null);
+    setMatchingTaskIds([]);
 
     if (tasksLoading || tasksError) {
       setError(
@@ -287,6 +317,7 @@ export default function QRScreen() {
     setNotice('');
 
     setTaskId(null);
+    setMatchingTaskIds([]);
   }
 
   // CERRAR CÁMARA
@@ -333,7 +364,7 @@ useCameraLifecycle(closeCamera);
             setNotice('');
             router.push(TEXTILFLOW_ROUTES.notifications);
           }}
-          
+
         />
 
         {/* NAVEGACIÓN RESPONSIVE */}
@@ -680,8 +711,9 @@ useCameraLifecycle(closeCamera);
                   setCode(value);
                   setError('');
                   setTaskId(null);
+    setMatchingTaskIds([]);
                 }}
-                placeholder="TF-2025-048"
+                placeholder={isApiMode ? "ORD-000123" : "TF-2025-048"}
                 placeholderTextColor="#8A9892"
                 autoCapitalize="characters"
                 autoCorrect={false}
@@ -769,7 +801,57 @@ useCameraLifecycle(closeCamera);
 
           )}
 
+
+          {matchingTaskIds.length > 1 &&
+            !tasksLoading &&
+            !tasksError && (
+            <View style={styles.card}>
+
+              <Text style={{
+                fontSize: 21,
+                fontWeight: '700',
+                color: C.primary,
+                marginBottom: 8,
+              }}>
+                Pedido localizado
+              </Text>
+
+              <Text style={{
+                color: C.secondary,
+                fontSize: 14,
+                marginBottom: 16,
+              }}>
+                Selecciona la tarea que deseas gestionar.
+              </Text>
+
+              {tasks
+                .filter(item =>
+                  matchingTaskIds.includes(item.id) &&
+                  item.operatorId === operator?.id
+                )
+                .map(item => (
+                  <View
+                    key={item.id}
+                    style={{ marginBottom: 12 }}
+                  >
+                    <TaskCard
+                      task={item}
+                      onPress={() => {
+                        closeCamera();
+
+                        router.push({
+                          pathname: TEXTILFLOW_ROUTES.orderDetail,
+                          params: { id: item.id },
+                        });
+                      }}
+                    />
+                  </View>
+                ))}
+            </View>
+          )}
+
           {/* ERRORES DE BÚSQUEDA */}
+
 
           {error !== '' && (
 

@@ -77,8 +77,14 @@ export function findTaskByQR(
 export async function findRemoteTaskByQR(
   value: string,
   operatorId: string
-): Promise<QRResult> {
-  const code = normalizeQRCode(value);
+): Promise<QRResult & { matchingTasks?: import('../types/task').Task[] }> {
+
+  const code = value
+    .trim()
+    .toUpperCase()
+    .replace(/^TF1:ORD:/, '')
+    .trim();
+
 
   if (!operatorId) {
     return {
@@ -113,17 +119,14 @@ export async function findRemoteTaskByQR(
       };
     }
 
-    if (tasks.length > 1) {
-      return {
-        success: false,
-        message:
-          'El pedido contiene varias tareas. Actualiza Mis tareas y selecciona la correspondiente.',
-      };
-    }
+
 
     return {
       success: true,
+
       task: adaptTaskForInterface(tasks[0]),
+      matchingTasks: tasks.map(adaptTaskForInterface),
+
     };
 
   } catch (err) {

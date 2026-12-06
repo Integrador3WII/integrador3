@@ -16,15 +16,28 @@ import {
 import type { Task } from '../types/task';
 
 interface EvidenceValidationResponse {
-  mode: 'validation_only';
-  persisted: false;
+  mode: 'persistent';
+
+  persisted: true;
+
   taskId: string;
+
+  orderId: string;
+
+  evidenceId: string;
+
+  evidencePath: string;
+
   countVerified: boolean;
+
   evidence: {
     mimeType: string;
+
     extension: string;
+
     size: number;
   };
+
   message: string;
 }
 
@@ -39,13 +52,27 @@ export async function validateRemoteEvidence(
     task.source !== 'remote' ||
     task.operatorId !== operatorId
   ) {
-    throw new Error('Tarea no autorizada.');
+    throw new Error(
+      'Tarea no autorizada.'
+    );
   }
 
   if (
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(task.id)
+    task.remoteStatus !== 'completed'
   ) {
-    throw new Error('Identificador inválido.');
+    throw new Error(
+      'La producción debe estar terminada.'
+    );
+  }
+
+  if (
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      task.id
+    )
+  ) {
+    throw new Error(
+      'Identificador inválido.'
+    );
   }
 
   if (
@@ -67,37 +94,59 @@ export async function validateRemoteEvidence(
     );
   }
 
-  if (bytes.byteLength !== evidence.size) {
+  if (
+    bytes.byteLength !== evidence.size
+  ) {
     throw new Error(
       'El tamaño de la imagen no coincide.'
     );
   }
 
   const token =
-    await getActiveAccessToken(operatorId);
+    await getActiveAccessToken(
+      operatorId
+    );
 
   const response =
     await apiRequest<EvidenceValidationResponse>(
       `${getMobileEndpoint('evidence')}?taskId=${task.id}`,
       {
         method: 'POST',
+
         accessToken: token,
+
         binaryBody: bytes,
-        binaryContentType: evidence.mimeType,
+
+        binaryContentType:
+          evidence.mimeType,
       }
     );
 
   if (
     !response ||
-    response.mode !== 'validation_only' ||
-    response.persisted !== false ||
+    response.mode !== 'persistent' ||
+    response.persisted !== true ||
     response.taskId !== task.id ||
+    typeof response.orderId !== 'string' ||
+    typeof response.evidenceId !== 'string' ||
+    typeof response.evidencePath !== 'string' ||
     response.evidence?.size !== bytes.byteLength ||
     response.evidence?.mimeType !== evidence.mimeType ||
     typeof response.message !== 'string'
   ) {
     throw new Error(
-      'Respuesta de evidencia inválida.'
+      'No se pudo confirmar el almacenamiento de la evidencia.'
+    );
+  }
+
+  const expectedPath =
+    `${response.orderId}/${response.evidenceId}.${response.evidence.extension}`;
+
+  if (
+    response.evidencePath !== expectedPath
+  ) {
+    throw new Error(
+      'Ruta de evidencia inválida.'
     );
   }
 

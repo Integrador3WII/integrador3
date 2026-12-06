@@ -166,7 +166,7 @@ export default function NotificationCard({
     notification.priority === 'urgent';
 
   const canOpenTask = Boolean(
-    notification.taskId && onPress
+    (notification.taskId || notification.orderId) && onPress
   );
 
   const canMarkAsRead = Boolean(

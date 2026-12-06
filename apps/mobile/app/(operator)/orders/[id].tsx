@@ -245,6 +245,7 @@ export default function OrderDetailScreen() {
             currentTask.operatorId,
             currentTask
           );
+        await reload();
 
         setSuccess(validationMessage);
         return;

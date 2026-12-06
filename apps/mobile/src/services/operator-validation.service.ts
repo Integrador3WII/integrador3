@@ -18,21 +18,28 @@ export async function validateTaskProgress(
     throw new Error('Tarea no autorizada.');
   }
 
+  const currentStatus = task.remoteStatus;
+
   if (
-    task.remoteStatus !== 'assigned' &&
-    task.remoteStatus !== 'in_progress'
+    currentStatus !== 'pending' &&
+    currentStatus !== 'assigned' &&
+    currentStatus !== 'blocked' &&
+    currentStatus !== 'in_progress'
   ) {
     throw new Error(
       'El estado actual no permite avanzar la producción.'
     );
   }
 
+  const targetStatus =
+    currentStatus === 'in_progress'
+      ? 'completed'
+      : 'in_progress';
+
   const response = await validateProduction(
     operatorId,
     task.id,
-    task.remoteStatus === 'assigned'
-      ? 'in_progress'
-      : 'completed'
+    targetStatus
   );
 
   return response.message;

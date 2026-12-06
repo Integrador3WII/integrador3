@@ -1,5 +1,5 @@
-import { apiRequest } from '../api/api.client';
-import { getMobileEndpoint } from '../config/mobile-endpoints';
+import { API_CONFIG } from '../config/api.config';
+import { createFetchWithTimeout } from '../api/fetch-with-timeout';
 
 export interface RemoteTask {
   id: string;
@@ -54,40 +54,204 @@ export interface RemoteNotificationsResponse {
   limit: number;
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const TASK_SELECT = [
+  'id',
+  'order_id',
+  'order_item_id',
+  'assigned_to',
+  'status',
+  'priority',
+  'notes',
+  'started_at',
+  'completed_at',
+  'created_at',
+  'updated_at',
+  'orders(id,order_number,status)',
+  'order_items(id,product_name_snapshot,sku_snapshot,color_snapshot,size_snapshot,quantity)',
+].join(',');
+
+const NOTIFICATION_SELECT = [
+  'id',
+  'recipient_id',
+  'type',
+  'title',
+  'message',
+  'order_id',
+  'quote_id',
+  'read_at',
+  'created_at',
+].join(',');
+
+export async function querySupabase<T>(
+  table: string,
+  params: Record<string, string>,
+  accessToken: string
+): Promise<T> {
+
+  if (API_CONFIG.mode !== 'api') {
+    throw new Error('La conexión remota no está habilitada.');
+  }
+
+  const token = accessToken.trim();
+
+  if (!token) {
+    throw new Error('Debes iniciar sesión.');
+  }
+
+  if (!/^[a-z_]+$/.test(table)) {
+    throw new Error('Consulta no válida.');
+  }
+
+  const base = new URL(API_CONFIG.supabaseUrl);
+
+  if (
+    base.protocol !== 'https:' ||
+    base.username ||
+    base.password ||
+    base.hash ||
+    base.search ||
+    base.pathname !== '/'
+  ) {
+    throw new Error('Configuración de Supabase inválida.');
+  }
+
+  const url = new URL(`/rest/v1/${table}`, base);
+
+  for (const [key, value] of Object.entries(params)) {
+    url.searchParams.set(key, value);
+  }
+
+  const request = createFetchWithTimeout(
+    API_CONFIG.timeout
+  );
+
+  const response = await request(
+    url.toString(),
+    {
+      method: 'GET',
+      redirect: 'error',
+      headers: {
+        Accept: 'application/json',
+        apikey: API_CONFIG.supabasePublishableKey,
+        Authorization: `Bearer ${token}`,
+      },
+    }
+  );
+
+  if (response.status === 401) {
+    throw new Error('Tu sesión ha expirado.');
+  }
+
+  if (response.status === 403) {
+    throw new Error('No tienes autorización para esta consulta.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      `No se pudo consultar ${table}. HTTP ${response.status}.`
+    );
+  }
+
+  return await response.json() as T;
+}
+
+export async function querySupabaseRows<T>(
+  table: string,
+  params: Record<string, string>,
+  accessToken: string
+): Promise<T[]> {
+
+  const pageSize = 100;
+  const rows: T[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+
+    const page = await querySupabase<T[]>(
+      table,
+      {
+        ...params,
+        limit: String(pageSize),
+        offset: String(offset),
+      },
+      accessToken
+    );
+
+    if (!Array.isArray(page)) {
+      throw new Error('Respuesta de datos inválida.');
+    }
+
+    rows.push(...page);
+
+    if (page.length < pageSize) {
+      return rows;
+    }
+  }
+}
+
+function validateOperatorId(operatorId: string): void {
+  if (!UUID_PATTERN.test(operatorId)) {
+    throw new Error('Identificador de operador inválido.');
+  }
+}
+
+function validateTasks(
+  tasks: RemoteTask[],
+  operatorId: string
+): RemoteTask[] {
+
+  if (!Array.isArray(tasks)) {
+    throw new Error('Respuesta de tareas inválida.');
+  }
+
+  const validStatuses = [
+    'pending',
+    'assigned',
+    'in_progress',
+    'blocked',
+    'completed',
+  ];
+
+  if (
+    tasks.some(task =>
+      !task ||
+      !task.id ||
+      task.assigned_to !== operatorId ||
+      !task.orders?.order_number ||
+      task.orders.id !== task.order_id ||
+      !task.order_items?.product_name_snapshot ||
+      task.order_items.id !== task.order_item_id ||
+      !validStatuses.includes(task.status)
+    )
+  ) {
+    throw new Error(
+      'Se recibieron tareas inválidas o no autorizadas.'
+    );
+  }
+
+  return tasks;
+}
+
 export async function getRemoteTasks(
   accessToken: string,
   operatorId: string
 ): Promise<RemoteTask[]> {
 
-  const response = await apiRequest<RemoteTaskResponse>(
-    getMobileEndpoint('tasks'),
-    { accessToken }
+  validateOperatorId(operatorId);
+
+  const tasks = await querySupabaseRows<RemoteTask>(
+    'production_tasks',
+    {
+      select: TASK_SELECT,
+      assigned_to: `eq.${operatorId}`,
+      order: 'created_at.desc,id.asc',
+    },
+    accessToken
   );
 
-  if (
-    !operatorId ||
-    !response ||
-    !Array.isArray(response.tasks) ||
-    response.total !== response.tasks.length
-  ) {
-    throw new Error('Respuesta de tareas inválida.');
-  }
-
-  if (
-    response.tasks.some(task =>
-      !task ||
-      task.assigned_to !== operatorId ||
-      !task.id ||
-      !task.orders?.order_number ||
-      !task.order_items?.product_name_snapshot ||
-      !['pending', 'assigned', 'in_progress', 'blocked', 'completed']
-        .includes(task.status)
-    )
-  ) {
-    throw new Error('Se recibieron tareas inválidas o no autorizadas.');
-  }
-
-  return response.tasks;
+  return validateTasks(tasks, operatorId);
 }
 
 export async function getRemoteNotifications(
@@ -95,32 +259,44 @@ export async function getRemoteNotifications(
   operatorId: string
 ): Promise<RemoteNotificationsResponse> {
 
-  const response =
-    await apiRequest<RemoteNotificationsResponse>(
-      getMobileEndpoint('notifications'),
-      { accessToken }
+  validateOperatorId(operatorId);
+
+  const notifications =
+    await querySupabaseRows<RemoteNotificationRow>(
+      'notifications',
+      {
+        select: NOTIFICATION_SELECT,
+        recipient_id: `eq.${operatorId}`,
+        order: 'created_at.desc,id.asc',
+      },
+      accessToken
     );
 
   if (
-    !operatorId ||
-    !response ||
-    !Array.isArray(response.notifications) ||
-    response.total !== response.notifications.length ||
-    !Number.isInteger(response.unread) ||
-    response.unread < 0
-  ) {
-    throw new Error('Respuesta de notificaciones inválida.');
-  }
-
-  if (
-    response.notifications.some(
-      item => !item || item.recipient_id !== operatorId
+    notifications.some(item =>
+      !item ||
+      !item.id ||
+      item.recipient_id !== operatorId ||
+      typeof item.title !== 'string' ||
+      typeof item.message !== 'string' ||
+      !Number.isFinite(Date.parse(item.created_at))
     )
   ) {
-    throw new Error('Notificaciones no autorizadas.');
+    throw new Error(
+      'Notificaciones inválidas o no autorizadas.'
+    );
   }
 
-  return response;
+  const unread = notifications.filter(
+    item => item.read_at === null
+  ).length;
+
+  return {
+    notifications,
+    total: notifications.length,
+    unread,
+    limit: notifications.length,
+  };
 }
 
 export async function getRemoteTasksByQR(
@@ -129,35 +305,33 @@ export async function getRemoteTasksByQR(
   operatorId: string
 ): Promise<RemoteTask[]> {
 
-  const normalizedCode = code.trim().toUpperCase();
+  validateOperatorId(operatorId);
+
+  const normalizedCode = code
+    .trim()
+    .toUpperCase()
+    .replace(/^TF1:ORD:/, '');
 
   if (!/^ORD-\d{6}$/.test(normalizedCode)) {
-    throw new Error('Código inválido. Utiliza el formato ORD-005005.');
+    throw new Error(
+      'Código inválido. Utiliza el formato ORD-005005.'
+    );
   }
 
-  const response = await apiRequest<
-    RemoteTaskResponse & { orderCode: string }
-  >(
-    `${getMobileEndpoint('qr')}?code=${normalizedCode}`,
-    { accessToken }
+  const tasks = await getRemoteTasks(
+    accessToken,
+    operatorId
   );
 
-  if (
-    !operatorId ||
-    !response ||
-    response.orderCode !== normalizedCode ||
-    !Array.isArray(response.tasks) ||
-    response.tasks.length === 0 ||
-    response.total !== response.tasks.length ||
-    response.tasks.some(
-      task =>
-        !task ||
-        task.assigned_to !== operatorId ||
-        task.orders?.order_number !== normalizedCode
-    )
-  ) {
-    throw new Error('Pedido no disponible.');
+  const matchingTasks = tasks.filter(
+    task => task.orders.order_number === normalizedCode
+  );
+
+  if (matchingTasks.length === 0) {
+    throw new Error(
+      'Pedido no disponible o no asignado a tu cuenta.'
+    );
   }
 
-  return response.tasks;
+  return matchingTasks;
 }

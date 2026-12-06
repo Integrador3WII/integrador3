@@ -1,8 +1,4 @@
-import { isAllowedBackendUrl } from '../config/backend-url.validator';
-
-import {
-  API_CONFIG,
-} from '../config/api.config';
+import { API_CONFIG } from '../config/api.config';
 
 import {
   createFetchWithTimeout,
@@ -11,17 +7,18 @@ import {
 export function createRemoteProfileProvider(
   endpoint: string
 ) {
-  const url = new URL(endpoint);
+  const baseUrl = new URL(endpoint);
 
   if (
-    !isAllowedBackendUrl(url) ||
-    url.username ||
-    url.password ||
-    url.hash ||
-    url.search
+    baseUrl.protocol !== 'https:' ||
+    baseUrl.username ||
+    baseUrl.password ||
+    baseUrl.hash ||
+    baseUrl.search ||
+    baseUrl.origin !== new URL(API_CONFIG.supabaseUrl).origin
   ) {
     throw new Error(
-      'El endpoint del perfil debe utilizar HTTPS.'
+      'La conexión con Supabase no es válida.'
     );
   }
 
@@ -33,43 +30,142 @@ export function createRemoteProfileProvider(
     accessToken: string
   ): Promise<unknown> {
 
-    if (!accessToken.trim()) {
+    const token = accessToken.trim();
+
+    if (!token) {
       throw new Error(
         'No existe una sesión autenticada.'
       );
     }
 
-    const response = await request(
-      url.toString(),
+    const headers = {
+      Accept: 'application/json',
+      apikey: API_CONFIG.supabasePublishableKey,
+      Authorization: `Bearer ${token}`,
+    };
+
+    // Verificar la identidad del usuario autenticado.
+    const userUrl = new URL(
+      '/auth/v1/user',
+      baseUrl
+    );
+
+    const userResponse = await request(
+      userUrl.toString(),
       {
         method: 'GET',
         redirect: 'error',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${accessToken}`,
-        },
+        headers,
       }
     );
 
-    if (response.status === 401) {
+    if (!userResponse.ok) {
       throw new Error(
         'La sesión no es válida.'
       );
     }
 
-    if (response.status === 403) {
+    const user = await userResponse.json();
+
+    if (
+      !user ||
+      typeof user.id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)
+    ) {
+      throw new Error(
+        'No se pudo verificar la identidad del usuario.'
+      );
+    }
+
+    // Consultar únicamente el perfil del usuario autenticado.
+    const profileUrl = new URL(
+      '/rest/v1/profiles',
+      baseUrl
+    );
+
+    profileUrl.searchParams.set(
+      'select',
+      [
+        'id',
+        'full_name',
+        'phone',
+        'role',
+        'is_active',
+        'is_superadmin',
+        'avatar_path',
+        'created_at',
+        'updated_at',
+      ].join(',')
+    );
+
+    profileUrl.searchParams.set(
+      'id',
+      `eq.${user.id}`
+    );
+
+    profileUrl.searchParams.set(
+      'limit',
+      '1'
+    );
+
+    const profileResponse = await request(
+      profileUrl.toString(),
+      {
+        method: 'GET',
+        redirect: 'error',
+        headers,
+      }
+    );
+
+    if (profileResponse.status === 401) {
+      throw new Error(
+        'La sesión no es válida.'
+      );
+    }
+
+    if (profileResponse.status === 403) {
       throw new Error(
         'El usuario no está autorizado.'
       );
     }
 
-    if (!response.ok) {
+    if (!profileResponse.ok) {
       throw new Error(
         'No se pudo consultar el perfil.'
       );
     }
 
-    const profile: unknown = await response.json();
+    const profiles = await profileResponse.json();
+
+    if (
+      !Array.isArray(profiles) ||
+      profiles.length !== 1
+    ) {
+      throw new Error(
+        'No se encontró un perfil autorizado.'
+      );
+    }
+
+    const profile = profiles[0];
+
+    if (
+      !profile ||
+      profile.id !== user.id
+    ) {
+      throw new Error(
+        'El perfil no pertenece al usuario autenticado.'
+      );
+    }
+
+    if (
+      profile.role !== 'operator' ||
+      profile.is_active !== true ||
+      profile.is_superadmin !== false
+    ) {
+      throw new Error(
+        'La cuenta no está autorizada para utilizar la aplicación móvil.'
+      );
+    }
 
     return profile;
   };

@@ -1,5 +1,3 @@
-import { isAllowedBackendUrl } from '../config/backend-url.validator';
-
 import {
   API_CONFIG,
   isApiMode,
@@ -20,29 +18,35 @@ export function getMobileAuthService() {
     );
   }
 
-  if (!API_CONFIG.profileEndpoint) {
+  if (
+    !API_CONFIG.supabaseUrl ||
+    !API_CONFIG.supabasePublishableKey
+  ) {
     throw new Error(
-      'El endpoint del operador no está configurado.'
+      'La conexión con Supabase no está configurada.'
     );
   }
 
-  const backend = new URL(API_CONFIG.backendUrl);
-  const profile = new URL(API_CONFIG.profileEndpoint);
+  const backend = new URL(
+    API_CONFIG.supabaseUrl
+  );
 
   if (
-    !isAllowedBackendUrl(backend) ||
+    backend.protocol !== 'https:' ||
     backend.username ||
     backend.password ||
-    profile.origin !== backend.origin
+    backend.hash ||
+    backend.search ||
+    backend.pathname !== '/'
   ) {
     throw new Error(
-      'El endpoint no pertenece al backend configurado.'
+      'La dirección de Supabase no es válida.'
     );
   }
 
   if (!instance) {
     instance = createMobileAuthService(
-      API_CONFIG.profileEndpoint
+      backend.origin
     );
   }
 

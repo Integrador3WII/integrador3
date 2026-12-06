@@ -274,23 +274,23 @@ function RemoteNotificationProvider({
             throw new Error('Sesion no disponible.');
           }
 
-          const message = await validateReadNotice(
+          await validateReadNotice(
             operatorId,
             notificationId
           );
 
-          throw new Error(message);
+          await reload();
         },
         markAllAsRead: async () => {
           if (!operatorId) {
             throw new Error('Sesion no disponible.');
           }
 
-          const message = await validateReadNotice(
+          await validateReadNotice(
             operatorId
           );
 
-          throw new Error(message);
+          await reload();
         },
 
         reload,
