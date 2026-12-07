@@ -1,4 +1,4 @@
-name: Main - probar, publicar y desplegar dos portales
+name: Producción - validar, publicar y desplegar portales privados
 
 on:
   push:
@@ -137,11 +137,12 @@ jobs:
   provision:
     needs: docker
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, textilflow-static-egress]
     environment: production
     outputs:
-      cliente_ip: ${{ steps.apply.outputs.cliente_ip }}
-      admin_ip: ${{ steps.apply.outputs.admin_ip }}
+      instance_id: ${{ steps.apply.outputs.instance_id }}
+      instance_private_ip: ${{ steps.apply.outputs.instance_private_ip }}
+      bastion_id: ${{ steps.apply.outputs.bastion_id }}
     defaults:
       run:
         working-directory: infrastructure/terraform
@@ -153,7 +154,7 @@ jobs:
       TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
       TF_VAR_region: ${{ vars.OCI_REGION }}
       TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
-      TF_VAR_ssh_ingress_cidr: ${{ vars.OCI_SSH_INGRESS_CIDR }}
+      TF_VAR_bastion_client_cidr: ${{ vars.OCI_BASTION_CLIENT_CIDR }}
       TF_VAR_shape: VM.Standard.E4.Flex
       TF_VAR_ocpus: '1'
       TF_VAR_memory_gbs: '4'
@@ -178,12 +179,12 @@ jobs:
           test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
           test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
           test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
-          test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para restringir SSH.'; exit 1; }
+          test -n "$TF_VAR_bastion_client_cidr" || { echo '::error::Configura OCI_BASTION_CLIENT_CIDR con el CIDR fijo del runner.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
           terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
-            -backend-config="key=textilflow/two-portals/terraform.tfstate" \
+            -backend-config="key=textilflow/private-portals/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" \
             -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
             -backend-config="skip_credentials_validation=true" \
@@ -194,114 +195,153 @@ jobs:
             -backend-config="skip_s3_checksum=true"
       - name: Validate Terraform
         run: terraform validate
-      - name: Plan and apply the two-VM infrastructure
+      - name: Planificar y aplicar la infraestructura privada de una VM
         id: apply
         run: |
           umask 077
           terraform plan -input=false -out="$RUNNER_TEMP/textilflow.tfplan"
           terraform apply -input=false "$RUNNER_TEMP/textilflow.tfplan"
-          echo "cliente_ip=$(terraform output -raw cliente_public_ip)" >> "$GITHUB_OUTPUT"
-          echo "admin_ip=$(terraform output -raw admin_public_ip)" >> "$GITHUB_OUTPUT"
+          echo "instance_id=$(terraform output -raw instance_id)" >> "$GITHUB_OUTPUT"
+          echo "instance_private_ip=$(terraform output -raw instance_private_ip)" >> "$GITHUB_OUTPUT"
+          echo "bastion_id=$(terraform output -raw bastion_id)" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: [docker, provision]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, textilflow-static-egress]
     environment: production
     steps:
       - uses: actions/checkout@v4
-      - name: Install Ansible
-        run: pipx install 'ansible-core==2.18.6'
-      - name: Prepare separate inventory and deploy the portals
+      - name: Instalar Ansible y OCI CLI
+        run: |
+          pipx install 'ansible-core==2.18.6'
+          pipx install oci-cli
+      - name: Crear una sesión Bastion y desplegar ambos portales
         env:
+          OCI_API_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ vars.OCI_REGION }}
           SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
-          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
-          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
+          SSH_PUBLIC_KEY: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
+          INSTANCE_PRIVATE_IP: ${{ needs.provision.outputs.instance_private_ip }}
+          BASTION_ID: ${{ needs.provision.outputs.bastion_id }}
           CLIENT_IMAGE: ${{ needs.docker.outputs.cliente_image }}
           ADMIN_IMAGE: ${{ needs.docker.outputs.admin_image }}
         run: |
           set -euo pipefail
-          test -n "$SSH_PRIVATE_KEY" && test -n "$CLIENT_IP" && test -n "$ADMIN_IP"
+          test -n "$OCI_API_KEY" && test -n "$OCI_TENANCY_OCID" && test -n "$OCI_USER_OCID" && test -n "$OCI_FINGERPRINT" && test -n "$OCI_REGION"
+          test -n "$SSH_PRIVATE_KEY" && test -n "$SSH_PUBLIC_KEY" && test -n "$INSTANCE_PRIVATE_IP" && test -n "$BASTION_ID"
+          test -n "$CLIENT_IMAGE" && test -n "$ADMIN_IMAGE"
           umask 077
-          key_path="$RUNNER_TEMP/textilflow"
+          api_key_path="$RUNNER_TEMP/oci_api_key.pem"
+          ssh_key_path="$RUNNER_TEMP/textilflow_ssh_key"
+          ssh_public_key_path="$RUNNER_TEMP/textilflow_ssh_key.pub"
+          oci_config="$RUNNER_TEMP/oci_config"
           known_hosts="$RUNNER_TEMP/known_hosts"
           inventory="$RUNNER_TEMP/inventory"
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$key_path"
+          compose_file=/opt/textilflow/compose.yml
+          printf '%s\n' "$OCI_API_KEY" > "$api_key_path"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_key_path"
+          printf '%s\n' "$SSH_PUBLIC_KEY" > "$ssh_public_key_path"
+          chmod 600 "$api_key_path" "$ssh_key_path" "$ssh_public_key_path"
+          cat > "$oci_config" <<EOF
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          fingerprint=$OCI_FINGERPRINT
+          tenancy=$OCI_TENANCY_OCID
+          region=$OCI_REGION
+          key_file=$api_key_path
+          EOF
+          chmod 600 "$oci_config"
           : > "$known_hosts"
-          for target in "$CLIENT_IP" "$ADMIN_IP"; do
-            for attempt in {1..30}; do
-              if ssh-keyscan -H "$target" >> "$known_hosts" 2>/dev/null; then break; fi
-              sleep 10
-            done
+          session_id=''
+          tunnel_pid=''
+          cleanup() {
+            if [ -n "$tunnel_pid" ]; then
+              kill "$tunnel_pid" 2>/dev/null || true
+              wait "$tunnel_pid" 2>/dev/null || true
+            fi
+            if [ -n "$session_id" ]; then
+              oci --config-file "$oci_config" bastion session delete --session-id "$session_id" --force || echo '::warning::No se pudo cerrar automáticamente la sesión de Bastion.'
+            fi
+          }
+          trap cleanup EXIT
+          session_id=$(oci --config-file "$oci_config" bastion session create-port-forwarding \
+            --bastion-id "$BASTION_ID" \
+            --target-private-ip "$INSTANCE_PRIVATE_IP" \
+            --target-port 22 \
+            --ssh-public-key-file "$ssh_public_key_path" \
+            --key-type PUB \
+            --session-ttl 3600 \
+            --wait-for-state SUCCEEDED \
+            --query 'data.id' \
+            --raw-output)
+          test -n "$session_id" || { echo '::error::OCI no devolvió el OCID de la sesión Bastion.'; exit 1; }
+          bastion_host="host.bastion.${OCI_REGION}.oci.oraclecloud.com"
+          ssh -i "$ssh_key_path" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o UserKnownHostsFile="$known_hosts" \
+            -o ExitOnForwardFailure=yes \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            -N -L "127.0.0.1:2222:${INSTANCE_PRIVATE_IP}:22" \
+            -p 22 "${session_id}@${bastion_host}" &
+          tunnel_pid=$!
+          for attempt in {1..30}; do
+            if timeout 2 bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/2222' 2>/dev/null; then break; fi
+            if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+              echo '::error::El túnel SSH a través de OCI Bastion terminó inesperadamente.'
+              exit 1
+            fi
+            sleep 2
           done
-          test -s "$known_hosts"
+          timeout 2 bash -c 'cat < /dev/null > /dev/tcp/127.0.0.1/2222' 2>/dev/null || { echo '::error::No se abrió el puerto local del túnel Bastion.'; exit 1; }
           {
-            printf '[clients]\ncliente ansible_host=%s app_dir=/opt/textilflow-cliente portal_name=cliente portal_image=%s\n\n' "$CLIENT_IP" "$CLIENT_IMAGE"
-            printf '[admins]\nadmin ansible_host=%s app_dir=/opt/textilflow-admin portal_name=admin portal_image=%s\n\n' "$ADMIN_IP" "$ADMIN_IMAGE"
-            printf '[all:vars]\nansible_user=ubuntu\nansible_ssh_private_key_file=%s\nansible_ssh_common_args="-o UserKnownHostsFile=%s -o StrictHostKeyChecking=yes"\n' "$key_path" "$known_hosts"
+            printf '[portal]\nportal ansible_host=127.0.0.1 ansible_port=2222 app_dir=/opt/textilflow portal_cliente_image=%s portal_admin_image=%s\n\n' "$CLIENT_IMAGE" "$ADMIN_IMAGE"
+            printf '[all:vars]\nansible_user=ubuntu\nansible_ssh_private_key_file=%s\nansible_ssh_common_args="-o UserKnownHostsFile=%s -o StrictHostKeyChecking=accept-new -o IdentitiesOnly=yes"\n' "$ssh_key_path" "$known_hosts"
           } > "$inventory"
           ansible-playbook -i "$inventory" infrastructure/ansible/deploy.yml
-      - name: Read each tunnel URL from its own VM
-        id: urls
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
-          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
-          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
-        run: |
-          set -euo pipefail
-          key_path="$RUNNER_TEMP/textilflow"
-          known_hosts="$RUNNER_TEMP/known_hosts"
           tunnel_url() {
-            local target="$1"
-            local compose_file="$2"
+            local service="$1"
             local url=''
             for attempt in {1..12}; do
-              url=$(ssh -i "$key_path" \
+              url=$(ssh -i "$ssh_key_path" \
+                -p 2222 \
                 -o "UserKnownHostsFile=$known_hosts" \
-                -o StrictHostKeyChecking=yes \
+                -o StrictHostKeyChecking=accept-new \
+                -o IdentitiesOnly=yes \
                 -o ConnectTimeout=10 \
-                "ubuntu@$target" \
-                "sudo docker compose -f $compose_file logs --no-color cloudflared" 2>/dev/null \
+                ubuntu@127.0.0.1 \
+                "sudo docker compose -f $compose_file logs --no-color $service" 2>/dev/null \
                 | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -n 1 || true)
               if [ -n "$url" ]; then printf '%s' "$url"; return 0; fi
               sleep 5
             done
             return 1
           }
-          client_url=$(tunnel_url "$CLIENT_IP" /opt/textilflow-cliente/compose.yml) || { echo '::error::No se obtuvo la URL del túnel del portal de clientes.'; exit 1; }
-          admin_url=$(tunnel_url "$ADMIN_IP" /opt/textilflow-admin/compose.yml) || { echo '::error::No se obtuvo la URL del túnel del panel administrativo.'; exit 1; }
-          echo "cliente_url=$client_url" >> "$GITHUB_OUTPUT"
-          echo "admin_url=$admin_url" >> "$GITHUB_OUTPUT"
-      - name: Check both public health endpoints
-        env:
-          CLIENT_URL: ${{ steps.urls.outputs.cliente_url }}
-          ADMIN_URL: ${{ steps.urls.outputs.admin_url }}
-        run: |
-          set -euo pipefail
-          for endpoint in "$CLIENT_URL/health" "$ADMIN_URL/health"; do
+          client_url=$(tunnel_url tunnel_cliente) || { echo '::error::No se obtuvo la URL temporal del portal de clientes.'; exit 1; }
+          admin_url=$(tunnel_url tunnel_admin) || { echo '::error::No se obtuvo la URL temporal del portal administrativo.'; exit 1; }
+          for endpoint in "$client_url/health" "$admin_url/health"; do
             healthy=false
             for attempt in {1..12}; do
               if curl --fail --silent --output /dev/null "$endpoint"; then healthy=true; break; fi
               sleep 5
             done
-            test "$healthy" = true || { echo '::error::Un portal no respondió por su URL de Cloudflare.'; exit 1; }
+            test "$healthy" = true || { echo '::error::Un portal no respondió por su URL temporal de Cloudflare.'; exit 1; }
           done
-      - name: Publish deployment endpoints
-        env:
-          CLIENT_IP: ${{ needs.provision.outputs.cliente_ip }}
-          ADMIN_IP: ${{ needs.provision.outputs.admin_ip }}
-          CLIENT_URL: ${{ steps.urls.outputs.cliente_url }}
-          ADMIN_URL: ${{ steps.urls.outputs.admin_url }}
-        run: |
           {
             echo '## TextilFlow desplegado'
             echo
-            echo '| Portal | IP pública | URL Cloudflare temporal |'
-            echo '| --- | --- | --- |'
-            echo "| Cliente | $CLIENT_IP | $CLIENT_URL |"
-            echo "| Administración | $ADMIN_IP | $ADMIN_URL |"
+            echo '| Portal | URL temporal Cloudflare |'
+            echo '| --- | --- |'
+            echo "| Cliente | $client_url |"
+            echo "| Administración | $admin_url |"
             echo
-            echo 'Las URL trycloudflare.com son temporales y pueden cambiar al reiniciar cada túnel.'
+            echo 'Las URL trycloudflare.com son temporales y pueden cambiar al reiniciar cada túnel. La VM no tiene IP pública.'
           } >> "$GITHUB_STEP_SUMMARY"
 
   destroy:
@@ -319,19 +359,19 @@ jobs:
         with:
           terraform_version: '1.10.5'
           terraform_wrapper: false
-      - name: Prepare OCI credentials and initialize the two-portal state
+      - name: Preparar credenciales OCI e inicializar el estado privado de los portales
         env:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
           test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
           test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
           test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
-          test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para destruir con el mismo estado.'; exit 1; }
+          test -n "$TF_VAR_bastion_client_cidr" || { echo '::error::Configura OCI_BASTION_CLIENT_CIDR para destruir con el mismo estado.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
           terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
-            -backend-config="key=textilflow/two-portals/terraform.tfstate" \
+            -backend-config="key=textilflow/private-portals/terraform.tfstate" \
             -backend-config="region=$AWS_REGION" \
             -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
             -backend-config="skip_credentials_validation=true" \
@@ -340,5 +380,5 @@ jobs:
             -backend-config="skip_metadata_api_check=true" \
             -backend-config="use_path_style=true" \
             -backend-config="skip_s3_checksum=true"
-      - name: Destroy only resources in the two-portal state
+      - name: Destroy only resources in the private-portals state
         run: terraform destroy -input=false -auto-approve

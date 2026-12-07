@@ -1,11 +1,16 @@
-output "cliente_public_ip" {
-  description = "Dirección IPv4 pública de la VM del portal de clientes."
-  value       = oci_core_instance.portal["cliente"].public_ip
+output "bastion_id" {
+  description = "OCID del Bastion usado para acceso administrativo temporal."
+  value       = oci_bastion_bastion.textilflow.id
 }
 
-output "admin_public_ip" {
-  description = "Dirección IPv4 pública de la VM del portal de administración."
-  value       = oci_core_instance.portal["admin"].public_ip
+output "instance_id" {
+  description = "OCID de la VM privada que aloja ambos portales."
+  value       = oci_core_instance.portal.id
+}
+
+output "instance_private_ip" {
+  description = "Dirección privada de la VM; no se asigna una IP pública."
+  value       = oci_core_instance.portal.private_ip
 }
 
 output "destino_oci" {
@@ -19,13 +24,13 @@ output "destino_oci" {
 }
 
 output "dimensionamiento_vm" {
-  description = "Forma y recursos configurados por VM."
+  description = "Forma y recursos configurados para la VM de ambos portales."
   value = {
     forma               = var.shape
     ocpu                = var.ocpus
     memoria_gb          = var.memory_gbs
     volumen_arranque_gb = var.boot_volume_size_gbs
     vpu_por_gb          = var.boot_volume_vpus_per_gb
-    cantidad            = length(local.portals)
+    cantidad            = 1
   }
 }
