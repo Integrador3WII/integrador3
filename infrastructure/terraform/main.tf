@@ -76,7 +76,7 @@ resource "oci_core_security_list" "web" {
   display_name   = "textilflow-public-web"
 
   dynamic "ingress_security_rules" {
-    for_each = toset([22, 80])
+    for_each = toset([22, 80, 443])
     content {
       protocol = "6"
       source   = ingress_security_rules.value == 22 ? var.ssh_ingress_cidr : "0.0.0.0/0"
