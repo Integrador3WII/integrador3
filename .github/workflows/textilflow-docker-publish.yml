@@ -121,16 +121,12 @@ jobs:
       TF_VAR_boot_volume_size_gbs: '60'
       TF_VAR_boot_volume_vpus_per_gb: '10'
       TF_VAR_availability_domain_index: '0'
-      AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_ACCESS_KEY }}
-      AWS_REGION: ${{ vars.OCI_REGION }}
       STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
-      STATE_ENDPOINT: ${{ vars.OCI_STATE_S3_ENDPOINT }}
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: '1.10.5'
+          terraform_version: '1.12.2'
           terraform_wrapper: false
       - name: Autorizar la IPv4 de salida de este runner
         run: |
@@ -142,9 +138,9 @@ jobs:
         env:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
-          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$STATE_BUCKET" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
           test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
-          test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
+          test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
           umask 077
           TF_VAR_private_key_path="$RUNNER_TEMP/oci_api_key.pem"
           echo "TF_VAR_private_key_path=$TF_VAR_private_key_path" >> "$GITHUB_ENV"
@@ -152,14 +148,12 @@ jobs:
           terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
             -backend-config="key=textilflow/two-public-portals/terraform.tfstate" \
-            -backend-config="region=$AWS_REGION" \
-            -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
-            -backend-config="skip_credentials_validation=true" \
-            -backend-config="skip_region_validation=true" \
-            -backend-config="skip_requesting_account_id=true" \
-            -backend-config="skip_metadata_api_check=true" \
-            -backend-config="use_path_style=true" \
-            -backend-config="skip_s3_checksum=true"
+            -backend-config="region=$TF_VAR_region" \
+            -backend-config="namespace=axhrvcgqwjxy" \
+            -backend-config="tenancy_ocid=$TF_VAR_tenancy_ocid" \
+            -backend-config="user_ocid=$TF_VAR_user_ocid" \
+            -backend-config="fingerprint=$TF_VAR_fingerprint" \
+            -backend-config="private_key_path=$TF_VAR_private_key_path"
       - name: Verificar la clave SSH del despliegue
         env:
           SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
@@ -273,15 +267,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: '1.10.5'
+          terraform_version: '1.12.2'
           terraform_wrapper: false
       - name: Preparar credenciales OCI e inicializar el estado privado de los portales
         env:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
-          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$STATE_BUCKET" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
           test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
-          test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
+          test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
           umask 077
           TF_VAR_private_key_path="$RUNNER_TEMP/oci_api_key.pem"
           echo "TF_VAR_private_key_path=$TF_VAR_private_key_path" >> "$GITHUB_ENV"
@@ -289,14 +283,12 @@ jobs:
           terraform init -input=false \
             -backend-config="bucket=$STATE_BUCKET" \
             -backend-config="key=textilflow/two-public-portals/terraform.tfstate" \
-            -backend-config="region=$AWS_REGION" \
-            -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" \
-            -backend-config="skip_credentials_validation=true" \
-            -backend-config="skip_region_validation=true" \
-            -backend-config="skip_requesting_account_id=true" \
-            -backend-config="skip_metadata_api_check=true" \
-            -backend-config="use_path_style=true" \
-            -backend-config="skip_s3_checksum=true"
+            -backend-config="region=$TF_VAR_region" \
+            -backend-config="namespace=axhrvcgqwjxy" \
+            -backend-config="tenancy_ocid=$TF_VAR_tenancy_ocid" \
+            -backend-config="user_ocid=$TF_VAR_user_ocid" \
+            -backend-config="fingerprint=$TF_VAR_fingerprint" \
+            -backend-config="private_key_path=$TF_VAR_private_key_path"
       - name: Destruir solo los recursos del estado de dos VM públicas
         env:
           TF_VAR_ssh_ingress_cidr: '127.0.0.1/32'
