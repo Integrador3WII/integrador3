@@ -878,6 +878,6 @@ Los avisos en contexto de TextilFlow se prueban con los casos vinculados a REQ-0
 | npm run test:qa:browser | Recorridos en Chrome e interacción con teclado. |
 | npm run test:qa:perf -- --transport direct | Siete escenarios del perfil corto e informe de latencia local. |
 | npm run test:qa:perf -- --profile local | Perfil completo con resistencia de cuatro horas, más las otras fases de carga. |
-| npm run test:qa:integration | Dos comprobaciones automatizadas contra Auth, PostgREST y Storage del proyecto de QA. |
+| npm run test:supabase:readonly | Dos comprobaciones de solo lectura contra Auth, PostgREST y Storage del proyecto configurado. |
 
-La integración real requiere las variables QA_SUPABASE_URL, QA_SUPABASE_PUBLISHABLE_KEY, QA_SUPABASE_CUSTOMER_EMAIL y QA_SUPABASE_CUSTOMER_PASSWORD. Usa un cliente confirmado y una prenda publicada con foto en el bucket product-images. La revisión de aceptación conserva los casos manuales de confirmación por correo y auditoría, y verifica Edge, Android Chrome y Safari en iOS.
+La comprobación real usa `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY` y los secrets `SUPABASE_READONLY_CUSTOMER_EMAIL`/`SUPABASE_READONLY_CUSTOMER_PASSWORD` del único proyecto configurado. Lee el usuario autenticado, la actividad del cliente (máximo una fila), permisos de denegación, catálogo público y una foto pública de `product-images`; no modifica registros ni ejecuta seeds o migraciones. Requiere un cliente confirmado de privilegios mínimos y una prenda publicada con foto. La revisión manual conserva la confirmación por correo, auditoría, Edge y pruebas en dispositivos.

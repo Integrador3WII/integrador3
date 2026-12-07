@@ -667,6 +667,5 @@ describe('InventoryManagement', () => {
         within(dialog).getByText(/No registrado \(histórico\)/),
       ).toBeInTheDocument();
     });
-  });});
-
-
+  });
+});

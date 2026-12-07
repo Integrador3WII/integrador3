@@ -1,65 +1,108 @@
 ---
-- name: Preparar Ubuntu y desplegar TextilFlow
-  hosts: web
+- name: Desplegar cada portal TextilFlow en su propia VM pública
+  hosts: clients:admins
   become: true
   gather_facts: false
-  vars:
-    app_dir: /opt/textilflow
-    image_name: "{{ lookup('env', 'TEXTILFLOW_IMAGE') }}"
   tasks:
-    - name: Validar imagen recibida
+    - name: Validar la configuración del portal
       ansible.builtin.assert:
-        that: image_name is match('^[a-zA-Z0-9._/-]+:sha-[a-f0-9]+$')
+        that:
+          - portal_name in ['cliente', 'admin']
+          - portal_image is match('^[a-z0-9._-]+/textilflow-(cliente|admin):sha-[a-f0-9]{40}$')
+          - app_dir == '/opt/textilflow-' ~ portal_name
+          - ssh_ingress_cidr is defined
+
     - name: Esperar SSH y cloud-init
       ansible.builtin.wait_for_connection:
         timeout: 600
-    - name: Esperar configuración inicial de Ubuntu
+
+    - name: Esperar a que cloud-init termine
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
-    - name: Instalar Docker y utilidades de red
+
+    - name: Instalar Docker y el firewall
       ansible.builtin.apt:
-        name: [docker.io, docker-compose-v2, git, iptables, iptables-persistent, ca-certificates]
+        name:
+          - docker.io
+          - docker-compose-v2
+          - git
+          - ufw
+          - ca-certificates
         state: present
         update_cache: true
         cache_valid_time: 3600
-    - name: Activar Docker
+
+    - name: Habilitar Docker
       ansible.builtin.service:
         name: docker
         enabled: true
         state: started
-    - name: Permitir HTTP y HTTPS en el firewall de la VM
-      ansible.builtin.iptables:
-        chain: INPUT
-        protocol: tcp
-        destination_port: "{{ item }}"
-        jump: ACCEPT
-        action: insert
-        rule_num: '1'
-      loop: ['80', '443']
-      register: firewall_rules
-    - name: Guardar reglas de firewall
-      ansible.builtin.command: netfilter-persistent save
-      when: firewall_rules.changed
+
+    - name: Denegar conexiones entrantes por defecto
+      ansible.builtin.command: ufw default deny incoming
+      register: ufw_incoming
+      changed_when: "'Default incoming policy changed' in ufw_incoming.stdout"
+
+    - name: Permitir conexiones salientes
+      ansible.builtin.command: ufw default allow outgoing
+      register: ufw_outgoing
+      changed_when: "'Default outgoing policy changed' in ufw_outgoing.stdout"
+
+    - name: Permitir SSH solo desde el runner de Ansible
+      ansible.builtin.command:
+        argv:
+          - ufw
+          - allow
+          - from
+          - "{{ ssh_ingress_cidr }}"
+          - to
+          - any
+          - port
+          - '22'
+          - proto
+          - tcp
+      register: ufw_ssh
+      changed_when: "'Rule added' in ufw_ssh.stdout or 'Rules updated' in ufw_ssh.stdout"
+
+    - name: Permitir los puertos web TCP 80 y 443
+      ansible.builtin.command: ufw allow {{ item }}/tcp
+      loop: [80, 443]
+      register: ufw_http
+      changed_when: "'Rule added' in ufw_http.stdout or 'Rules updated' in ufw_http.stdout"
+
+    - name: Consultar el estado del firewall
+      ansible.builtin.command: ufw status
+      register: ufw_status
+      changed_when: false
+
+    - name: Activar UFW
+      ansible.builtin.command: ufw --force enable
+      when: "'Status: inactive' in ufw_status.stdout"
       changed_when: true
-    - name: Crear directorio del proyecto
+
+    - name: Crear el directorio de despliegue del portal
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
         mode: '0755'
-    - name: Configurar servicios
+
+    - name: Configurar el portal y su Quick Tunnel de Cloudflare
       ansible.builtin.template:
         src: compose.yml.j2
         dest: "{{ app_dir }}/compose.yml"
         mode: '0644'
-    - name: Descargar imagen publicada
+
+    - name: Descargar la imagen del portal
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", pull]
       changed_when: true
-    - name: Iniciar aplicación y túnel temporal
+
+    - name: Iniciar el portal y su túnel
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", up, -d, --remove-orphans, --wait]
       changed_when: true
-    - name: Comprobar respuesta HTTP local
+
+    - name: Comprobar el endpoint de salud HTTP del portal
       ansible.builtin.uri:
         url: http://127.0.0.1/health
         status_code: 200

@@ -55,7 +55,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.supabase.current = null;
 });
-
 describe('materials.ts', () => {
   it('rechaza operaciones cuando Supabase no está configurado', async () => {
     await expect(listMaterials()).rejects.toThrow(/Supabase/i);
@@ -213,4 +212,3 @@ it('traduce errores generales de conexión', async () => {
 
 
 });
-

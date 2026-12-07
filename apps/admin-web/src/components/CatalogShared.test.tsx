@@ -7,7 +7,7 @@ import { hasCatalogAccess, catalogError, PAGE_SIZE } from '../lib/catalog';
 vi.mock('../lib/catalog', () => ({
   hasCatalogAccess: vi.fn(),
   catalogError: vi.fn((error) =>
-    error instanceof Error ? error.message : 'Error de catálogo',
+    error instanceof Error ? error.message : 'Error de catï¿½logo',
   ),
   PAGE_SIZE: 10,
 }));
@@ -16,8 +16,7 @@ describe('CatalogGate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-
-  it('muestra el contenido cuando el acceso está permitido', async () => {
+  it('muestra el contenido cuando el acceso estï¿½ permitido', async () => {
     vi.mocked(hasCatalogAccess).mockResolvedValue(true);
 
     render(
@@ -30,7 +29,7 @@ describe('CatalogGate', () => {
     expect(await screen.findByText('Contenido privado')).toBeInTheDocument();
   });
 
-  it('muestra un mensaje cuando el acceso está denegado', async () => {
+  it('muestra un mensaje cuando el acceso estï¿½ denegado', async () => {
     vi.mocked(hasCatalogAccess).mockResolvedValue(false);
 
     render(
@@ -48,7 +47,7 @@ describe('CatalogGate', () => {
 
   it('muestra el error y permite reintentar', async () => {
     vi.mocked(hasCatalogAccess)
-      .mockRejectedValueOnce(new Error('Fallo de conexión'))
+      .mockRejectedValueOnce(new Error('Fallo de conexiï¿½n'))
       .mockResolvedValueOnce(true);
 
     render(
@@ -58,7 +57,7 @@ describe('CatalogGate', () => {
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Fallo de conexión',
+      'Fallo de conexiï¿½n',
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Reintentar/ }));
@@ -107,7 +106,7 @@ describe('CatalogGate', () => {
     );
 
     unmount();
-    rejectAccess(new Error('Fallo después del desmontaje'));
+    rejectAccess(new Error('Fallo despuï¿½s del desmontaje'));
 
     await Promise.resolve();
     await Promise.resolve();
@@ -117,7 +116,7 @@ describe('CatalogGate', () => {
 });
 
 describe('Modal', () => {
-  it('enfoca el diálogo cuando no encuentra un control inicial', () => {
+  it('enfoca el diï¿½logo cuando no encuentra un control inicial', () => {
     const querySpy = vi
       .spyOn(HTMLElement.prototype, 'querySelector')
       .mockReturnValueOnce(null);
@@ -135,7 +134,7 @@ describe('Modal', () => {
     }
   });
 
-  it('muestra el diálogo, enfoca el primer control y restaura el foco al cerrar', async () => {
+  it('muestra el diï¿½logo, enfoca el primer control y restaura el foco al cerrar', async () => {
     const previous = document.createElement('button');
     document.body.appendChild(previous);
     previous.focus();
@@ -159,7 +158,7 @@ describe('Modal', () => {
     previous.remove();
   });
 
-  it('cierra con Escape cuando no está ocupado', () => {
+  it('cierra con Escape cuando no estï¿½ ocupado', () => {
     const onClose = vi.fn();
 
     render(
@@ -173,7 +172,7 @@ describe('Modal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('no permite cerrar con Escape cuando está ocupado', () => {
+  it('no permite cerrar con Escape cuando estï¿½ ocupado', () => {
     const onClose = vi.fn();
 
     render(
@@ -188,7 +187,7 @@ describe('Modal', () => {
     expect(screen.getByRole('button', { name: /Cerrar/ })).toBeDisabled();
   });
 
-  it('cierra desde el botón cuando no está ocupado', () => {
+  it('cierra desde el botï¿½n cuando no estï¿½ ocupado', () => {
     const onClose = vi.fn();
 
     render(
@@ -202,7 +201,7 @@ describe('Modal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('mantiene el foco dentro del diálogo si desaparece el control enfocado', async () => {
+  it('mantiene el foco dentro del diï¿½logo si desaparece el control enfocado', async () => {
     const { rerender } = render(
       <Modal title="Editar" onClose={vi.fn()}>
         <input aria-label="Nombre" />
@@ -225,15 +224,15 @@ describe('Modal', () => {
 
   it('envuelve el foco al final con Tab y al principio con Shift+Tab', () => {
     render(
-      <Modal title="Navegación" onClose={vi.fn()}>
+      <Modal title="Navegaciï¿½n" onClose={vi.fn()}>
         <input aria-label="Primero" />
-        <button type="button">Último</button>
+        <button type="button">ï¿½ltimo</button>
       </Modal>,
     );
 
     const dialog = screen.getByRole('dialog');
     const closeButton = screen.getByRole('button', { name: /Cerrar/ });
-    const last = screen.getByRole('button', { name: 'Último' });
+    const last = screen.getByRole('button', { name: 'ï¿½ltimo' });
 
     last.focus();
     fireEvent.keyDown(dialog, { key: 'Tab' });
@@ -246,9 +245,9 @@ describe('Modal', () => {
     expect(last).toHaveFocus();
   });
 
-  it('no deja salir del diálogo con Tab cuando no hay controles', () => {
+  it('no deja salir del diï¿½logo con Tab cuando no hay controles', () => {
     render(
-      <Modal title="Vacío" onClose={vi.fn()} busy>
+      <Modal title="Vacï¿½o" onClose={vi.fn()} busy>
         <p>Sin controles</p>
       </Modal>,
     );
@@ -266,16 +265,16 @@ describe('Modal', () => {
     expect(event.defaultPrevented).toBe(true);
   });
 
-  it('envuelve el foco al último control cuando se usa Shift+Tab desde el diálogo', () => {
+  it('envuelve el foco al ï¿½ltimo control cuando se usa Shift+Tab desde el diï¿½logo', () => {
     render(
-      <Modal title="Navegación" onClose={vi.fn()}>
+      <Modal title="Navegaciï¿½n" onClose={vi.fn()}>
         <input aria-label="Primero" />
-        <button type="button">Último</button>
+        <button type="button">ï¿½ltimo</button>
       </Modal>,
     );
 
     const dialog = screen.getByRole('dialog');
-    const last = screen.getByRole('button', { name: 'Último' });
+    const last = screen.getByRole('button', { name: 'ï¿½ltimo' });
 
     dialog.focus();
 
@@ -289,7 +288,7 @@ describe('Modal', () => {
 });
 
 describe('Pagination', () => {
-  it('deshabilita Anterior en la primera página y permite avanzar', () => {
+  it('deshabilita Anterior en la primera pï¿½gina y permite avanzar', () => {
     const onPage = vi.fn();
 
     render(<Pagination page={0} count={25} onPage={onPage} />);
@@ -302,7 +301,7 @@ describe('Pagination', () => {
     expect(onPage).toHaveBeenCalledWith(1);
   });
 
-  it('permite retroceder y deshabilita Siguiente en la última página', () => {
+  it('permite retroceder y deshabilita Siguiente en la ï¿½ltima pï¿½gina', () => {
     const onPage = vi.fn();
 
     render(<Pagination page={2} count={25} onPage={onPage} />);
@@ -313,14 +312,14 @@ describe('Pagination', () => {
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
   });
 
-  it('deshabilita ambos botones cuando está ocupado', () => {
+  it('deshabilita ambos botones cuando estï¿½ ocupado', () => {
     render(<Pagination page={1} count={50} onPage={vi.fn()} busy />);
 
     expect(screen.getByRole('button', { name: 'Anterior' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Siguiente' })).toBeDisabled();
   });
 
-  it('muestra al menos una página cuando no hay registros', () => {
+  it('muestra al menos una pï¿½gina cuando no hay registros', () => {
     render(<Pagination page={0} count={0} onPage={vi.fn()} />);
 
     expect(screen.getByText(/0 registros/)).toHaveTextContent(
@@ -328,7 +327,7 @@ describe('Pagination', () => {
     );
   });
 
-  it('utiliza el tamaño de página configurado', () => {
+  it('utiliza el tamaï¿½o de pï¿½gina configurado', () => {
     render(<Pagination page={0} count={PAGE_SIZE + 1} onPage={vi.fn()} />);
 
     expect(screen.getByText(/11 registros/)).toHaveTextContent(
@@ -351,11 +350,10 @@ describe('FormActions', () => {
     ).toBeEnabled();
   });
 
-  it('deshabilita las acciones y muestra Guardando cuando está ocupado', () => {
+  it('deshabilita las acciones y muestra Guardando cuando estï¿½ ocupado', () => {
     render(<FormActions busy onClose={vi.fn()} />);
 
     expect(screen.getByRole('button', { name: 'Cancelar' })).toBeDisabled();
     expect(screen.getByRole('button', { name: /Guardando/ })).toBeDisabled();
   });
 });
-

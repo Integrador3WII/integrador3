@@ -21,7 +21,7 @@
     "test:qa:api": "node --test qa/api/contracts.test.mjs",
     "test:qa:api:cypress": "cypress run --config-file cypress.api.config.mjs",
     "test:qa:api:open": "cypress open --e2e --browser chrome --config-file cypress.api.config.mjs",
-    "test:qa:integration": "node --test qa/api/supabase-qa.test.mjs",
+    "test:supabase:readonly": "node --test qa/api/supabase-readonly.test.mjs",
     "test:qa:trace": "node --test qa/traceability.test.mjs",
     "test:qa:perf": "node qa/performance/run.mjs",
     "typecheck:admin": "npm --workspace apps/admin-web run typecheck",

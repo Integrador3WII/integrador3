@@ -400,7 +400,3 @@ describe('adminOrders.ts - detalle de pedidos', () => {
     );
   });
 });
-
-
-
-

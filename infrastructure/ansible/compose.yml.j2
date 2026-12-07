@@ -1,6 +1,6 @@
 services:
   web:
-    image: {{ image_name }}
+    image: "{{ portal_image }}"
     ports:
       - "80:80"
     restart: unless-stopped

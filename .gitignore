@@ -6,6 +6,8 @@ dist/
 coverage/
 e2e/artifacts/
 cypress/results/
+cypress/screenshots/
+cypress/videos/
 .expo/
 .DS_Store
 *.local
@@ -15,6 +17,4 @@ cypress/results/
 *.tfvars
 !*.tfvars.example
 test-results/
-cypress/videos/
-cypress/screenshots/
 cypress/downloads/

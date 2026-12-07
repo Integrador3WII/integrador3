@@ -17,8 +17,8 @@ try {
     }
     & docker @composeArgs up -d --build
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo construir o iniciar TextilFlow en Docker.' }
-    Write-Host 'TextilFlow disponible en http://localhost:8080'
-    Write-Host 'Tienda TextilFlow disponible en http://localhost:8080/clientes/'
+    Write-Host 'Panel administrativo: http://localhost:8080'
+    Write-Host 'Portal de clientes: http://localhost:8081'
 } finally {
     Pop-Location
 }

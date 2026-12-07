@@ -54,7 +54,3 @@
       .and('contain.text', 'Supabase');
   });
 });
-
-
-
-

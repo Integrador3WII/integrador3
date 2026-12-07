@@ -5,13 +5,13 @@ import { loadPublicCatalog } from '../../apps/client-web/src/publicCatalog.mjs';
 
 function required(name) {
   const value = process.env[name];
-  assert.ok(value?.trim(), `Falta configurar ${name} para el proyecto de QA.`);
+  assert.ok(value?.trim(), `Falta configurar ${name} para la comprobación de solo lectura.`);
   return value;
 }
 
-function qaClient() {
-  const url = required('QA_SUPABASE_URL');
-  const key = required('QA_SUPABASE_PUBLISHABLE_KEY');
+function applicationClient() {
+  const url = required('VITE_SUPABASE_URL');
+  const key = required('VITE_SUPABASE_PUBLISHABLE_KEY');
   let publicKey = key.startsWith('sb_publishable_');
   if (!publicKey) {
     try {
@@ -21,16 +21,16 @@ function qaClient() {
       publicKey = false;
     }
   }
-  assert.ok(publicKey, 'Utiliza una clave publicable o anon en QA_SUPABASE_PUBLISHABLE_KEY.');
+  assert.ok(publicKey, 'VITE_SUPABASE_PUBLISHABLE_KEY debe ser una clave publicable o anon.');
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }
 
-test('TF-CP-412 Auth y PostgREST aplican la sesión y el rol de cliente en QA', async () => {
-  const supabase = qaClient();
-  const email = required('QA_SUPABASE_CUSTOMER_EMAIL');
-  const password = required('QA_SUPABASE_CUSTOMER_PASSWORD');
+test('TF-CP-412 Auth y PostgREST aplican la sesión y el rol de cliente', async () => {
+  const supabase = applicationClient();
+  const email = required('SUPABASE_READONLY_CUSTOMER_EMAIL');
+  const password = required('SUPABASE_READONLY_CUSTOMER_PASSWORD');
   const login = await supabase.auth.signInWithPassword({ email, password });
   assert.ifError(login.error);
   assert.ok(login.data.session);
@@ -54,11 +54,11 @@ test('TF-CP-412 Auth y PostgREST aplican la sesión y el rol de cliente en QA', 
   assert.equal(anonymousActivity.error?.code, '42501');
 });
 
-test('TF-CP-413 PostgREST y Storage entregan la foto publicada de una prenda de QA', async () => {
-  const supabase = qaClient();
+test('TF-CP-413 PostgREST y Storage entregan la foto pública de una prenda', async () => {
+  const supabase = applicationClient();
   const catalog = await loadPublicCatalog(supabase, AbortSignal.timeout(15000));
   const product = catalog.find(row => row.image_path);
-  assert.ok(product, 'Publica una prenda de prueba con una foto en product-images.');
+  assert.ok(product, 'El catálogo compartido necesita una prenda publicada con una foto en product-images.');
   const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(product.image_path);
   const response = await fetch(publicUrl, { signal: AbortSignal.timeout(15000) });
   assert.equal(response.status, 200);
