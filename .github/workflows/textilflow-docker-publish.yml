@@ -154,8 +154,12 @@ jobs:
       TF_VAR_region: ${{ vars.OCI_REGION }}
       TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
       TF_VAR_ssh_ingress_cidr: ${{ vars.OCI_SSH_INGRESS_CIDR }}
-      TF_VAR_shape: ${{ vars.OCI_VM_SHAPE || 'VM.Standard.E2.1.Micro' }}
-      TF_VAR_availability_domain_index: ${{ vars.OCI_AD_INDEX || '0' }}
+      TF_VAR_shape: VM.Standard.E4.Flex
+      TF_VAR_ocpus: '1'
+      TF_VAR_memory_gbs: '4'
+      TF_VAR_boot_volume_size_gbs: '60'
+      TF_VAR_boot_volume_vpus_per_gb: '10'
+      TF_VAR_availability_domain_index: '0'
       AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_ACCESS_KEY }}
       AWS_REGION: ${{ vars.OCI_REGION }}
@@ -172,6 +176,8 @@ jobs:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
           test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
+          test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
           test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para restringir SSH.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
@@ -318,6 +324,8 @@ jobs:
           OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
         run: |
           test -n "$TF_VAR_tenancy_ocid" && test -n "$TF_VAR_user_ocid" && test -n "$TF_VAR_fingerprint" && test -n "$TF_VAR_compartment_ocid" && test -n "$TF_VAR_region" && test -n "$TF_VAR_ssh_public_key" && test -n "$AWS_ACCESS_KEY_ID" && test -n "$AWS_SECRET_ACCESS_KEY" && test -n "$AWS_REGION" && test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY" || { echo '::error::Faltan credenciales OCI o configuración del backend de estado.'; exit 1; }
+          test "$TF_VAR_region" = 'sa-santiago-1' || { echo '::error::OCI_REGION debe identificar la región nueva sa-santiago-1.'; exit 1; }
+          test "$AWS_REGION" = 'sa-santiago-1' && test "$STATE_BUCKET" = 'textilflow-tfstate-nueva' || { echo '::error::El backend debe usar la región sa-santiago-1 y el bucket nuevo confirmado.'; exit 1; }
           test -n "$TF_VAR_ssh_ingress_cidr" || { echo '::error::Configura OCI_SSH_INGRESS_CIDR para destruir con el mismo estado.'; exit 1; }
           umask 077
           printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"

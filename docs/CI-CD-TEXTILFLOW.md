@@ -36,11 +36,9 @@ Los nombres son referencias requeridas por el workflow; su presencia en Settings
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Clave publicable de ese proyecto; nunca `service_role` |
 | `VITE_STORE_CONTACT_EMAIL`, `VITE_STORE_CONTACT_WHATSAPP` | Datos de contacto opcionales definidos por el negocio |
 | `DOCKERHUB_USERNAME` | Usuario Docker Hub que publica ambas imágenes |
-| `OCI_REGION` | Región de la cuenta OCI nueva |
-| `OCI_VM_SHAPE` | Opcional; default `VM.Standard.E2.1.Micro`, confirmar disponibilidad |
-| `OCI_AD_INDEX` | Opcional; índice de dominio de disponibilidad, default `0` |
+| `OCI_REGION` | Debe ser `sa-santiago-1`; el workflow rechaza otra región |
 | `OCI_SSH_INGRESS_CIDR` | CIDR de origen restringido para SSH; obligatorio, sin default abierto |
-| `OCI_STATE_BUCKET`, `OCI_STATE_S3_ENDPOINT` | Bucket privado y endpoint S3-compatible de Object Storage en la cuenta nueva |
+| `OCI_STATE_BUCKET`, `OCI_STATE_S3_ENDPOINT` | Deben apuntar al bucket privado `textilflow-tfstate-nueva` de la tenancy nueva |
 
 ### Secrets
 
@@ -55,6 +53,8 @@ Los nombres son referencias requeridas por el workflow; su presencia en Settings
 El test remoto usa `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`, no credenciales QA ni un segundo proyecto. Solo inicia sesión localmente, consulta `auth.getUser`, llama `customer_activity` con límite 1, verifica que `staff_work_orders` y una llamada anónima sean denegadas, lee el catálogo público y descarga una imagen pública de `product-images`. No inserta, actualiza ni elimina datos; no ejecuta seeds ni migraciones. Usar una cuenta cliente confirmada sin privilegios administrativos. La contraseña y el email se guardan como Actions secrets.
 
 Crear los entornos `production` y `production-destroy`; se recomienda requerir revisión humana en ambos. Verificar los nombres de variables/secrets, la identidad de la cuenta, el bucket/end-point y el shape antes de permitir que `main` active el pipeline. Los valores actuales no se pueden inferir de los nombres.
+
+El workflow fija el dimensionamiento candidato en dos VM de pago `VM.Standard.E4.Flex`, cada una con 1 OCPU, 4 GB de RAM, volumen de arranque de 60 GB a 10 VPU/GB e IPv4 pública efímera. No se permite sobreescribirlo con variables antiguas de Actions. La tarifa y disponibilidad para `sa-santiago-1` deben confirmarse en la calculadora de costos y la consola OCI. No hay un plan Terraform real: no existe perfil autenticado de OCI en el entorno y no se han proporcionado credenciales nuevas. No ejecutar el pipeline hasta revisar plan, costo, cuenta, región, compartment, bucket de estado y CIDR SSH.
 
 ## Seguridad y límites
 

@@ -37,11 +37,29 @@ Cloudflare Quick Tunnel no necesita token ni dominio, pero las direcciones `tryc
 
 ## OCI, SSH y Terraform
 
-El workflow usa Ubuntu 24.04 y prepara una VCN, subnet pública, Internet Gateway, ruta por defecto, reglas 22/80/443 y dos instancias con shape configurable. La consulta de imagen Ubuntu filtra por el shape elegido. La disponibilidad del shape y del dominio seleccionado depende de la región y capacidad de la cuenta; no puede comprobarse sin acceso a OCI.
+La configuración candidata para cada VM es `VM.Standard.E4.Flex`, 1 OCPU (2 vCPU en x86), 4 GB de RAM y un volumen de arranque de 60 GB con rendimiento Balanced de 10 VPU/GB. El total propuesto es 2 OCPU, 8 GB de RAM y 120 GB de almacenamiento de arranque en dos VM Ubuntu 24.04 x86, cada una con una IPv4 pública efímera. E4 Flex es una forma de pago; su disponibilidad, cuota y capacidad en `sa-santiago-1` no están confirmadas para esta tenancy.
+
+La región `sa-santiago-1` corresponde a Chile Central (Santiago) y OCI documenta un dominio de disponibilidad en esa región. Esto no confirma que la forma E4 Flex, la imagen Ubuntu 24.04 compatible ni capacidad de cómputo estén disponibles para la cuenta. Terraform consulta el dominio y la imagen compatibles y se detendrá con un error explícito si no encuentra los datos; un `plan` correcto tampoco garantiza capacidad al crear las VM.
+
+El inventario estático de Terraform contempla siete recursos OCI: VCN, Internet Gateway, tabla de rutas, lista de seguridad, subnet pública y dos instancias. Las IPv4 públicas se asignan a las VNIC de las instancias; no se modelan como recursos independientes. El bucket de estado debe existir previamente y no forma parte de esos recursos. No es un plan real: no se ha ejecutado Terraform.
+
+### Costos y créditos
+
+No se presenta un importe estimado porque no se pudo consultar la calculadora con la región/configuración ni verificar los precios y condiciones de esta cuenta. Para obtener una cotización reproducible en la [calculadora de costos OCI](https://www.oracle.com/cloud/costestimator.html), seleccionar:
+
+1. Región Chile Central (Santiago), `sa-santiago-1`.
+2. Compute: VM.Standard.E4.Flex, 1 OCPU y 4 GB de memoria por instancia, cantidad 2 y 730 horas/mes.
+3. Block Volume: dos volúmenes de arranque de 60 GB, rendimiento de 10 VPU/GB.
+4. Dos direcciones IPv4 públicas, si la calculadora muestra ese concepto por separado.
+5. Añadir por separado cualquier respaldo, tráfico de salida, impuestos o servicio adicional que se vaya a usar.
+
+El saldo promocional no se puede confirmar desde aquí. Oracle anuncia créditos de prueba de hasta US$300 válidos hasta 30 días o hasta agotarse, lo que ocurra primero. Los recursos de pago creados con esos créditos pueden ser reclamados al terminar la prueba si la cuenta no se actualiza a una cuenta de pago. Verificar el saldo, vencimiento y método de facturación en la consola OCI; no asumir que las VM se detendrán automáticamente.
 
 La VM necesita una regla SSH para Ansible. `OCI_SSH_INGRESS_CIDR` es obligatorio y no tiene default; no abrir `0.0.0.0/0` para evitar configurar un runner. Los runners públicos de GitHub no ofrecen de forma general una IP de origen fija: usar un runner propio o una opción con IP fija y limitar la regla. `ssh-keyscan` es TOFU y no verifica por sí solo la identidad del servidor; fijar la huella por un canal confiable antes de producción.
 
-El estado se guarda en el bucket y endpoint S3-compatible de la cuenta OCI nueva, con clave `textilflow/two-portals/terraform.tfstate`. Verificar los valores de tenancy, compartment, región, bucket, endpoint y claves de estado antes de permitir la ejecución desde `main`. No se reutiliza el path de estado anterior, no se suben archivos `.tfstate` al repositorio y no se ejecuta Terraform desde esta preparación.
+El estado se guarda en el bucket y endpoint S3-compatible de la cuenta OCI nueva, con clave `textilflow/two-portals/terraform.tfstate`. El nombre proporcionado es `textilflow-tfstate-nueva`, pero no se ha confirmado que el bucket exista ni que pertenezca a la cuenta nueva. Verificar los valores de tenancy, compartment, región, bucket, endpoint y claves de estado antes de permitir la ejecución desde `main`. No se reutiliza el path de estado anterior, no se suben archivos `.tfstate` al repositorio y no se ejecuta `apply`, `destroy` ni el despliegue desde esta preparación.
+
+Para obtener el plan pendiente, hace falta configurar una identidad autenticada de la tenancy nueva, confirmar el OCID del compartment `textilflow`, crear o confirmar el bucket y proporcionar un CIDR SSH restringido. No se debe reemplazar ese CIDR por `0.0.0.0/0`. Terraform comprueba que el OCID pertenezca a un compartment activo, accesible y llamado `textilflow`. Los outputs `destino_oci` y `dimensionamiento_vm` mostrarán tenancy, región, compartment y tamaño por VM; revisar esos identificadores contra la cuenta nueva y comprobar los siete recursos previstos antes de autorizar cualquier aplicación.
 
 ## Actions
 

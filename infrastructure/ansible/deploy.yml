@@ -1,25 +1,25 @@
 ---
-- name: Deploy TextilFlow customer and admin portals
+- name: Desplegar los portales de clientes y administración de TextilFlow
   hosts: clients:admins
   become: true
   gather_facts: false
   tasks:
-    - name: Validate portal deployment settings
+    - name: Validar la configuración del portal
       ansible.builtin.assert:
         that:
           - portal_name in ['cliente', 'admin']
           - portal_image is match('^[a-z0-9._-]+/textilflow-(cliente|admin):sha-[a-f0-9]{40}$')
           - app_dir == '/opt/textilflow-' ~ portal_name
 
-    - name: Wait for SSH and cloud-init
+    - name: Esperar SSH y cloud-init
       ansible.builtin.wait_for_connection:
         timeout: 600
 
-    - name: Wait for cloud-init to finish
+    - name: Esperar a que cloud-init termine
       ansible.builtin.command: cloud-init status --wait
       changed_when: false
 
-    - name: Install Docker and network utilities
+    - name: Instalar Docker y utilidades de red
       ansible.builtin.apt:
         name:
           - docker.io
@@ -32,13 +32,13 @@
         update_cache: true
         cache_valid_time: 3600
 
-    - name: Enable Docker
+    - name: Habilitar Docker
       ansible.builtin.service:
         name: docker
         enabled: true
         state: started
 
-    - name: Allow HTTP and HTTPS in the VM firewall
+    - name: Permitir HTTP y HTTPS en el firewall de la VM
       ansible.builtin.iptables:
         chain: INPUT
         protocol: tcp
@@ -49,34 +49,34 @@
       loop: ['80', '443']
       register: firewall_rules
 
-    - name: Persist firewall rules
+    - name: Persistir las reglas del firewall
       ansible.builtin.command: netfilter-persistent save
       when: firewall_rules.changed
       changed_when: true
 
-    - name: Create portal deployment directory
+    - name: Crear el directorio de despliegue del portal
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
         mode: '0755'
 
-    - name: Configure portal and its Cloudflare Quick Tunnel
+    - name: Configurar el portal y su Quick Tunnel de Cloudflare
       ansible.builtin.template:
         src: compose.yml.j2
         dest: "{{ app_dir }}/compose.yml"
         mode: '0644'
 
-    - name: Pull the portal image
+    - name: Descargar la imagen del portal
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", pull]
       changed_when: true
 
-    - name: Start the portal and its tunnel
+    - name: Iniciar el portal y su túnel
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", up, -d, --remove-orphans, --wait]
       changed_when: true
 
-    - name: Check the portal HTTP health endpoint
+    - name: Comprobar el endpoint de salud HTTP del portal
       ansible.builtin.uri:
         url: http://127.0.0.1/health
         status_code: 200
