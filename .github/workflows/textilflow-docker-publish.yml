@@ -175,6 +175,13 @@ jobs:
         run: |
           umask 077
           terraform plan -input=false -out="$RUNNER_TEMP/textilflow.tfplan"
+          terraform show -json "$RUNNER_TEMP/textilflow.tfplan" | jq -e '
+            ([.resource_changes[] | select(.type == "oci_core_instance" and .mode == "managed")
+              | select(.change.after.create_vnic_details[0].assign_public_ip == true) | .address] | sort)
+              == ["oci_core_instance.portal[\"admin\"]", "oci_core_instance.portal[\"cliente\"]"]
+            and ([.resource_changes[] | select(.type == "oci_core_instance" and .mode == "managed")] | length == 2)
+            and all(.resource_changes[]; (.change.actions | index("delete")) == null)
+          ' >/dev/null || { echo '::error::El plan debe contener las dos VM públicas previstas y ninguna eliminación.'; exit 1; }
           terraform apply -input=false "$RUNNER_TEMP/textilflow.tfplan"
           echo "cliente_ip=$(terraform output -raw cliente_public_ip)" >> "$GITHUB_OUTPUT"
           echo "admin_ip=$(terraform output -raw admin_public_ip)" >> "$GITHUB_OUTPUT"
