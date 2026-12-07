@@ -31,9 +31,9 @@ El Dockerfile ya tiene targets separados `cliente` y `admin`; cada uno copia ún
 
 Terraform configura `VM.Standard.E4.Flex` por VM, candidato a 1 OCPU (2 vCPU x86), 4 GB de memoria y volumen de arranque de 60 GB a 10 VPU/GB. El total sería 2 OCPU, 8 GB de memoria y 120 GB de almacenamiento. Cada VM usa una imagen Canonical Ubuntu 24.04 compatible con la forma seleccionada; OCI debe confirmar imagen, cuota y capacidad en `sa-santiago-1` al consultar la cuenta nueva.
 
-Terraform crea una VCN, Internet Gateway, tabla de rutas, subnet pública y lista de seguridad compartida por ambas instancias. Cada VM recibe una IPv4 pública. Las reglas permiten HTTP/80 desde Internet para acceso directo; SSH/22 solo desde `OCI_SSH_INGRESS_CIDR`. UFW replica la restricción SSH en ambas máquinas. No se crean OCI Bastion, NAT Gateway, Service Gateway ni Load Balancer.
+Terraform crea una VCN, Internet Gateway, tabla de rutas, subnet pública y lista de seguridad compartida. Cada VM recibe una IPv4 pública. TCP/80 y TCP/443 están permitidos en OCI y UFW. Cada portal sirve HTTP por su IP pública y HTTPS mediante Cloudflare. OCI permite SSH/22 solo desde la IPv4 de salida del job de despliegue con máscara `/32`.
 
-Ansible se conecta directamente por SSH desde un runner Linux x64 propio con salida estática y etiqueta `textilflow-static-egress`. Su CIDR real debe establecerse como `OCI_SSH_INGRESS_CIDR`; no inventar ni abrirlo a `0.0.0.0/0`. Los runners estándar hospedados por GitHub no garantizan una IP fija. El runner necesita Python/pipx, Ansible, OpenSSH y conectividad HTTPS a OCI, Docker Hub y Cloudflare; no hace falta otra VM runner en OCI.
+Terraform y Ansible ejecutan el aprovisionamiento y el despliegue en un mismo job `ubuntu-latest`. Al iniciar el job, el workflow detecta la IPv4 de salida y usa ese `/32` para SSH en ambas VM. El siguiente despliegue actualiza el origen permitido en OCI.
 
 Cada máquina ejecuta únicamente su imagen y servicio `cloudflared` independiente con Quick Tunnel. El workflow valida los endpoints `/health` y publica las IP y URL temporales de ambos portales en el resumen de Actions. Las URL `trycloudflare.com` pueden cambiar al reiniciar un túnel. HTTP por IP permanece disponible de forma independiente.
 
@@ -59,7 +59,7 @@ Unos US$300 de crédito cubrirían aproximadamente 5.9 meses del subtotal si se 
 
 El backend remoto usa el bucket privado `textilflow-tfstate-nueva` y la clave aislada `textilflow/two-public-portals/terraform.tfstate`; Terraform no crea el bucket. No reutilizar el estado anterior ni guardar `.tfstate` o planes en Git. La salida de Terraform informa tenancy, región, compartment, forma, memoria, almacenamiento y ambas IP para revisar el destino.
 
-No se ejecutó ni se generó un plan Terraform real: no hay credenciales de la tenancy nueva disponibles en este entorno y falta confirmar el CIDR real de salida del runner. Antes de aplicar, el plan debe revisarse para confirmar que crea ambas VM públicas, la imagen Ubuntu, la red y las reglas en la tenancy, región y compartment correctos.
+El workflow genera un plan de Terraform antes de aplicarlo. La ejecución de producción requiere las credenciales de la tenancy, el bucket privado de estado y las llaves SSH configuradas en GitHub Actions.
 
 ## GitHub Actions y límites
 
