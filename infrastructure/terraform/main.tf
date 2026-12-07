@@ -1,10 +1,10 @@
 terraform {
-  required_version = ">= 1.6.0, < 2.0.0"
+  required_version = ">= 1.12.0, < 2.0.0"
   required_providers {
     oci = { source = "oracle/oci", version = "~> 6.0" }
   }
   # Configure the new OCI account's Object Storage S3-compatible bucket in CI.
-  backend "s3" {}
+  backend "oci" {}
 }
 
 provider "oci" {
