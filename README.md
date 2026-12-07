@@ -50,6 +50,10 @@ La configuración de Supabase se documenta en `apps/admin-web/.env.example`. No 
 
 ### Portal cliente y taller
 
+La tienda consulta `storefront_products()`. En **Cotizar prenda** el cliente distribuye unidades por talla, prueba colores sobre la foto o deja la configuración al taller. Cada combinación se puede editar en **Tu selección**. El borrador se guarda en el navegador y al confirmar el envío se pide acceso. `customer_request_bulk_quote` registra todas las prendas como una sola solicitud. En Administración → Cotizaciones el taller confirma talla, color y precio por línea. Las solicitudes anteriores siguen disponibles. La conversión a pedido conserva las validaciones de stock o receta de producción.
+
+El perfil, el guardado de dirección, la solicitud de cotización y el historial usan funciones exclusivas de clientes autenticados. Las migraciones `customer_portal`, `customer_catalog_images`, `customer_personalization_profile` , `storefront_products`, `quote_catalog_product` y `bulk_garment_quotes` se instalaron en el proyecto vinculado el 4 de diciembre de 2026.
+
 Copia el `.env.example` de cada app a `.env.local` en la misma carpeta y completa la URL y la clave pública del mismo proyecto de Supabase.
 
 ```bash
@@ -58,11 +62,27 @@ npm run dev:mobile  # http://localhost:5176
 npm run build:portals
 ```
 
-- Cliente puede explorar el catálogo publicado, registrarse, cotizar varias variantes con notas, responder a una oferta y consultar sus pedidos. Supabase Auth debe permitir el registro y la URL de retorno si se usa confirmación por correo. La solicitud inicial se registra con recogida. Las indicaciones adicionales se guardan como notas para el taller.
+Con Docker, `./deploy/Start-Local.ps1` construye el panel en `http://localhost:8080/` y la tienda pública en `http://localhost:8080/clientes/`. Si Supabase Auth envía correos de confirmación, agrega la URL completa de la tienda a las URLs de redirección permitidas.
+
+- Cliente puede explorar el catálogo publicado, registrarse, cotizar varias variantes con notas, responder a una oferta y consultar sus pedidos. Supabase Auth debe permitir el registro y la URL de retorno si se usa confirmación por correo. El cliente elige recojo en taller o entrega a una dirección guardada. Las indicaciones adicionales se guardan como notas para el taller.
 - Taller usa cuentas activas de operador o administrador. Desde el móvil se inicia la producción, se completan tareas, se registra la revisión de medidas, acabados y personalización, y se marca la entrega. Una devolución de calidad reabre las tareas completadas del pedido. La PWA se puede instalar desde el navegador en HTTPS y requiere conexión para operar.
 - Antes de apuntar los frontends a otro entorno, verifica el historial de Supabase. La base debe incluir las cinco migraciones de materiales del 2 de noviembre y las migraciones de inventario y portales del 10 de noviembre en orden. El catálogo usa el bucket público `product-images` para las fotos.
 
 ## Verificación
+
+Consulta el [plan de pruebas y el catálogo de historias y casos](docs/qa/textilflow/Plan_de_Pruebas_TextilFlow.md) para ejecutar y documentar la validación de TextilFlow.
+
+Para ver Cypress en Google Chrome desde la raíz:
+
+```bash
+npm run test:qa:open        # Portal cliente y Taller
+npm run test:qa:open:admin  # Panel administrativo
+npm run test:qa:api:open    # Contratos HTTP de API
+```
+
+Para ejecutar las suites de interfaz y API en Chrome desde la terminal, usa `npm run test:qa:chrome`. Las pruebas de interfaz levantan Vite y usan respuestas simuladas. Las de API hacen solicitudes HTTP a funciones RPC sobre una base PGlite aislada.
+
+`npm run test:qa:api` comprueba los mismos contratos de API con transporte directo. Para comprobar Auth, PostgREST y Storage de un ambiente real de QA, configura las variables descritas en el apéndice F.7 del plan y ejecuta `npm run test:qa:integration`.
 
 ```bash
 npm run typecheck:admin

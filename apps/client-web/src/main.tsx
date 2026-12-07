@@ -1,230 +1,292 @@
-import React, { useEffect, useRef, useState, type FormEvent } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { orderLabels, PortalAuth, portalDb, portalRpc, usePortalSession } from '@textilflow/shared/portal';
+import { PortalAuth, portalDb, portalRpc, usePortalSession } from '@textilflow/shared/portal';
 import '@textilflow/shared/portal.css';
 import './client.css';
-import { loadCatalog, type Variant } from './catalog';
-type Line = { variant: Variant; quantity: number };
-type Item = { name: string; color: string; size: string; quantity: number };
-type Quote = {
-  id: string; quote_number: string; status: string; total: number | null; valid_until: string | null;
-  customer_notes: string | null; items: Item[] | null;
-};
-type Order = { id: string; order_number: string; status: string; total: number; items: Item[] | null };
-type Activity = { quotes: Quote[]; orders: Order[] };
+import './store.css';
+import { loadCatalog, type Product } from './catalog';
+import { StoreContact, StoreLanding } from './StoreLanding';
+import { CustomerProfile, type Profile } from './Profile';
+import { CustomerActivity } from './Activity';
+import { GarmentWindow, StoreDialog } from './GarmentWindow';
+import { breakdown, draftKey, emptyDraft, readDraft, sizes as garmentSizes, units, type Batch, type Draft } from './bulkDraft';
 
 const amounts = new Intl.NumberFormat('es-BO', { style: 'currency', currency: 'BOB' });
-const quoteLabels: Record<string, string> = {
-  submitted: 'Recibida', under_review: 'En revisión', sent: 'Oferta disponible', approved: 'Aprobada',
-  rejected: 'Rechazada', expired: 'Vencida', cancelled: 'Cancelada',
-};
-
-function ItemList({ items }: { items: Item[] | null }) {
-  return items?.length ? <ul>{items.map((item, index) =>
-    <li key={index}>{item.quantity} × {item.name} · {item.color} · {item.size}</li>)}</ul> : null;
+const getRoute = () => window.location.hash.slice(1) || 'inicio';
+const themeKey = 'textilflow-client-theme';
+function initialDarkMode() {
+  try {
+    const stored = localStorage.getItem(themeKey);
+    if (stored === 'dark' || stored === 'light') return stored === 'dark';
+  } catch { /* La preferencia del navegador sigue disponible sin almacenamiento. */ }
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches;
 }
-
-function CustomerActivity({ onSelectCatalog }: { onSelectCatalog: () => void }) {
-  const [activity, setActivity] = useState<Activity | null>(null);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [refresh, setRefresh] = useState(0);
-  const [busy, setBusy] = useState(true);
-  useEffect(() => {
-    let active = true;
-    setBusy(true);
-    portalRpc<Activity>('customer_activity')
-      .then(data => { if (active) { setActivity(data); setError(''); } })
-      .catch(problem => { if (active) setError(problem.message); })
-      .finally(() => { if (active) setBusy(false); });
-    return () => { active = false; };
-  }, [refresh]);
-
-  async function respond(id: string, approve: boolean) {
-    setBusy(true);
-    setError('');
-    setMessage('');
-    try {
-      await portalRpc('respond_to_quote', { p_quote_id: id, p_approve: approve });
-      setMessage(approve ? 'Oferta aprobada. El taller puede convertirla en pedido.' : 'Oferta rechazada.');
-      setRefresh(value => value + 1);
-    } catch (problem) {
-      setError((problem as Error).message);
-      setBusy(false);
-    }
-  }
-
-  return <section className="portal-stack" aria-label="Mi actividad">
-    <div className="portal-actions">
-      <button type="button" className="portal-secondary" disabled={busy}
-        onClick={() => setRefresh(value => value + 1)}>Actualizar actividad</button>
-      <button type="button" onClick={onSelectCatalog}>Ver catálogo</button>
-    </div>
-    {busy && <p role="status">Consultando tu actividad…</p>}
-    {error && <p role="alert" className="portal-error">{error}</p>}
-    {message && <p role="status">{message}</p>}
-    {activity && <>
-      <h2>Mis cotizaciones</h2>
-      {activity.quotes.length === 0 && <p className="portal-muted">Aún no tienes solicitudes.</p>}
-      <div className="portal-grid">{activity.quotes.map(quote =>
-        <article className="portal-card" key={quote.id}>
-          <h3>{quote.quote_number}</h3>
-          <span className="portal-badge">{quoteLabels[quote.status] ?? quote.status}</span>
-          <ItemList items={quote.items} />
-          {quote.customer_notes && <p>{quote.customer_notes}</p>}
-          {quote.total !== null && <p><strong>{amounts.format(quote.total)}</strong></p>}
-          {quote.total !== null && quote.valid_until && <p>Válida hasta {quote.valid_until}</p>}
-          {quote.status === 'sent' && <div className="portal-actions">
-            <button disabled={busy} onClick={() => respond(quote.id, true)}>Aprobar oferta</button>
-            <button disabled={busy} className="portal-secondary" onClick={() => respond(quote.id, false)}>Rechazar oferta</button>
-          </div>}
-        </article>)}</div>
-      <h2>Mis pedidos</h2>
-      {activity.orders.length === 0 && <p className="portal-muted">Aún no tienes pedidos.</p>}
-      <div className="portal-grid">{activity.orders.map(order =>
-        <article className="portal-card" key={order.id}>
-          <h3>{order.order_number}</h3>
-          <span className="portal-badge">{orderLabels[order.status] ?? order.status}</span>
-          <ItemList items={order.items} />
-          <p><strong>{amounts.format(order.total)}</strong></p>
-        </article>)}</div>
-    </>}
-  </section>;
-}
-
 function App() {
   const session = usePortalSession();
-  const [section, setSection] = useState<'catalog' | 'activity'>('catalog');
-  const [showLogin, setShowLogin] = useState(false);
-  const [variants, setVariants] = useState<Variant[] | null>(null);
+  const [darkMode, setDarkMode] = useState(initialDarkMode);
+  useEffect(() => {
+    document.documentElement.dataset.clientTheme = darkMode ? 'dark' : 'light';
+    try { localStorage.setItem(themeKey, darkMode ? 'dark' : 'light'); } catch { /* El tema sigue activo durante esta visita. */ }
+  }, [darkMode]);
+  const [route, setRoute] = useState(getRoute);
+  const [access, setAccess] = useState<'login'|'register'|null>(null);
+  const [catalog, setCatalog] = useState<Product[] | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [catalogRefresh, setCatalogRefresh] = useState(0);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [size, setSize] = useState('');
   const [sort, setSort] = useState('name');
-  const [lines, setLines] = useState<Line[]>([]);
-  const [notes, setNotes] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+  const [editor, setEditor] = useState<{ product: Product; batch?: Batch } | null>(null);
+  const [draft, setDraft] = useState(readDraft);
+  const [account, setAccount] = useState<{ id: string; profile: Profile | null; error?: string } | null>(null);
+  const [profileRetry, setProfileRetry] = useState(0);
+  const sessionId = session?.user.id;
+  const currentAccount = sessionId && account?.id === sessionId ? account : null;
+  const profile = currentAccount?.profile;
+  const profileError = currentAccount?.error;
+  const customer = Boolean(profile);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const operation = useRef<{ body: string; id: string } | null>(null);
-
+  const [storageError,setStorageError] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [selectionVisible, setSelectionVisible] = useState(false);
+  const busy = useRef(false);
+  const attemptedDraft = useRef<string | null>(null);
+  const pendingFiles = useRef<Map<string, File>>(new Map());
+  const catalogPage = ['catalog-title','catalogo','request-title'].includes(route);
+  useEffect(() => {
+    if (!catalogPage || !('IntersectionObserver' in window)) { setSelectionVisible(false); return; }
+    const selection = document.getElementById('request-selection');
+    if (!selection) return;
+    const observer = new IntersectionObserver(([entry]) => setSelectionVisible(entry.isIntersecting), { threshold: 0 });
+    observer.observe(selection);
+    return () => observer.disconnect();
+  }, [catalogPage]);
+  function navigate(where: string) {
+    if (where === getRoute()) { if(where==='request-title') document.getElementById(where)?.scrollIntoView(); return; }
+    window.location.hash=where;
+    setRoute(where);
+  }
+  useEffect(() => {
+    const change = () => setRoute(getRoute());
+    window.addEventListener('hashchange',change);
+    return () => window.removeEventListener('hashchange',change);
+  },[]);
+  useEffect(()=>{
+    const el = document.getElementById(route);
+    if(el) { el.focus({preventScroll:true}); el.scrollIntoView({block:'start'}); }
+    else window.scrollTo({top:0});
+  },[route]);
+  useEffect(()=>{
+    try { localStorage.setItem(draftKey,JSON.stringify(draft)); setStorageError(false); }
+    catch { setStorageError(true); }
+  },[draft]);
+  useEffect(()=>{
+    function sync(e:StorageEvent) {
+      if(e.key===draftKey && e.newValue && !busy.current) setDraft(readDraft());
+    }
+    window.addEventListener('storage',sync);
+    return ()=>window.removeEventListener('storage',sync);
+  },[]);
+  useEffect(()=>{
+    if(draft.pending && session===null) setAccess('login');
+  },[draft.pending,session]);
+  function updateDraft(patch: Partial<Draft>) {
+    setDraft(old=>({...old,...patch,id:crypto.randomUUID(),pending:false}));
+    setError(''); setMessage('');
+  }
   useEffect(() => {
     if (!portalDb) return;
-    let active = true;
-    loadCatalog()
-      .then(data => { if (active) { setVariants(data); setCatalogError(''); } })
-      .catch(problem => { if (active) setCatalogError(problem.message); });
-    return () => { active = false; };
-  }, [catalogRefresh]);
-
-  function add(variant: Variant) {
-    setLines(current => current.some(line => line.variant.variant_id === variant.variant_id)
-      ? current : [...current, { variant, quantity: 1 }]);
-  }
-
-  async function requestQuote(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!session || lines.length === 0 || submitting) return;
-    setSubmitting(true);
-    setError('');
-    setMessage('');
-    const items = lines.map(({ variant, quantity }) => ({ variant_id: variant.variant_id, quantity }));
-    const body = JSON.stringify([items, notes.trim()]);
-    try {
-      if (operation.current?.body !== body) operation.current = { body, id: crypto.randomUUID() };
-      await portalRpc('customer_request_quote', {
-        p_request_id: operation.current.id, p_lines: items, p_notes: notes,
+    const controller = new AbortController();
+    loadCatalog(controller.signal)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setCatalog(data);
+        setCatalogError('');
+      })
+      .catch(problem => {
+        if (!controller.signal.aborted) setCatalogError((problem as Error).message);
       });
-      operation.current = null;
-      setLines([]);
-      setNotes('');
-      setMessage('Solicitud enviada al taller.');
-      setSection('activity');
-    } catch (problem) {
-      setError((problem as Error).message);
-    } finally {
-      setSubmitting(false);
+    return () => controller.abort();
+  }, [catalogRefresh, session?.user.id]);
+
+  useEffect(() => {
+    if (!sessionId || !portalDb) return;
+    let active = true;
+    portalRpc<Profile>('customer_profile').then(profileData => {
+      if (active) setAccount({ id: sessionId, profile: profileData });
+    }).catch((problem: { code?: string }) => {
+      if (active) setAccount({ id: sessionId, profile: null,
+        error: problem.code === '42501' ? 'Inicia sesión con una cuenta de cliente activa para cotizar.'
+          : 'No pudimos verificar tu cuenta de cliente.' });
+    });
+    return () => { active = false; };
+  }, [profileRetry, sessionId]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') setCatalogRefresh(v => v + 1); };
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, []);
+
+
+  useEffect(()=>{
+    if (!sessionId || !customer || !draft.pending || busy.current || attemptedDraft.current === draft.id || !draft.batches.length) return;
+    setAccess(null);
+    const missingFile = draft.batches.find(batch => batch.pendingAttachment && !pendingFiles.current.has(batch.id));
+    if (missingFile) {
+      setDraft(old => ({ ...old, pending: false }));
+      setError('Vuelve a adjuntar el diseño de «' + missingFile.name + '» o quítalo antes de enviar.');
+      navigate('request-title');
+      return;
     }
+    if (draft.delivery==='delivery' && !profile?.address?.id) {
+      if (profile || profileError) {
+        setDraft(old=>({...old,pending:false}));
+        setError('Completa la dirección y vuelve a tu selección para enviar el pedido.');
+        navigate('request-title');
+      }
+      return;
+    }
+    // A profile or session update can rerun this effect during request cleanup.
+    attemptedDraft.current = draft.id;
+    busy.current=true; setSubmitting(true); setError('');
+    (async () => {
+      let nextBatches = draft.batches;
+      for (let i = 0; i < nextBatches.length; i++) {
+        const b = nextBatches[i];
+        const file = pendingFiles.current.get(b.id);
+        if (file && !b.design?.attachment && portalDb) {
+          const { data: attachment, error: uploadError } = await portalDb.functions.invoke<{
+            path: string; mime: 'image/png' | 'image/jpeg'; size: number;
+          }>('customer-design-upload', {
+            body: file, headers: { 'Content-Type': file.type.toLowerCase(), 'x-upload-id': b.id },
+          });
+          if (uploadError || !attachment?.path) {
+            const response = uploadError?.context;
+            const detail = response instanceof Response ? await response.json().catch(() => null) : null;
+            throw new Error(detail?.error ?? 'No pudimos subir tu archivo de diseño. Inténtalo nuevamente.');
+          }
+          const updatedDesign = b.design ? { ...b.design, attachment } : { attachment };
+          nextBatches = nextBatches.map(item =>
+            item.id === b.id ? { ...item, design: updatedDesign, pendingAttachment: undefined } : item);
+          setDraft(old => ({ ...old, batches: old.batches.map(item =>
+            item.id === b.id ? { ...item, design: updatedDesign, pendingAttachment: undefined } : item) }));
+          pendingFiles.current.delete(b.id);
+        }
+      }
+      await portalRpc('customer_request_bulk_quote', {
+        p_request_id: draft.id,
+        p_lines: nextBatches.map(b => ({ product_id: b.productId, sizes: b.sizes, color: b.color, design: b.design })),
+        p_notes: draft.notes.trim(),
+        p_delivery_method: draft.delivery,
+        p_delivery_address_id: draft.delivery === 'delivery' ? profile?.address?.id : null,
+      });
+    })().then(() => {
+      pendingFiles.current.clear();
+      setDraft(emptyDraft()); setMessage('Solicitud enviada al taller. Aquí puedes seguir tu cotización.'); navigate('actividad');
+    }).catch((e: Error) => {
+      setDraft(old => ({ ...old, pending: false })); setError(e.message); navigate('request-title');
+    }).finally(() => { busy.current = false; setSubmitting(false); });
+  }, [sessionId, customer, profile, profileError, draft]);
+  useEffect(()=>{if(session)setAccess(null);},[session]);
+  useEffect(()=>{
+    if(message!=='Selección actualizada.') return;
+    const timeout=window.setTimeout(()=>setMessage(''),6500);
+    return ()=>window.clearTimeout(timeout);
+  },[message,draft.id]);
+  function submit(){
+    if (!draft.batches.length || busy.current || (sessionId && !customer)) return;
+    for(const productId of new Set(draft.batches.map(b=>b.productId))) {
+      const product=catalog?.find(p=>p.key===productId);
+      const count=draft.batches.filter(b=>b.productId===productId).reduce((sum,b)=>sum+units(b.sizes),0);
+      const maximum = Math.min(product?.max_quantity ?? 100000, 100000);
+      if(!product || count<product.min_quantity || count>maximum) {
+        setError(product ? product.name+' requiere entre '+product.min_quantity+' y '+maximum+' unidades entre todos sus colores.'
+          : 'Revisa el catálogo y quita las prendas que ya no estén disponibles.');return;
+      }
+    }
+    attemptedDraft.current = null;
+    setError(''); setDraft(old=>({...old,pending:true}));
+    if(!session)setAccess('login');
   }
-
-  async function signOut() {
-    const result = await portalDb?.auth.signOut({ scope: 'local' });
-    if (result?.error) { setError('No se pudo cerrar la sesión.'); return; }
-    operation.current = null;
-    setLines([]);
-    setNotes('');
-    setMessage('');
-    setError('');
-    setShowLogin(false);
-    setSection('catalog');
+  function saveBatch(b:Batch, file?: File | null) {
+    if (file instanceof File) {
+      pendingFiles.current.set(b.id, file);
+      b = { ...b, pendingAttachment: file.name };
+    }
+    else if (file === null) pendingFiles.current.delete(b.id);
+    const batches = draft.batches.some(x=>x.id===b.id) ? draft.batches.map(x=>x.id===b.id?b:x) : [...draft.batches,b];
+    updateDraft({batches});setEditor(null);setMessage('Selección actualizada.');
   }
-
+  async function signOut(){
+    const result=await portalDb?.auth.signOut({scope:'local'});
+    if(result?.error){setError('No se pudo cerrar la sesión.');return;}
+    setDraft(customer ? emptyDraft() : { ...draft, pending: false });
+    setAccess(null);setMessage('');setError('');navigate('inicio');
+  }
+  const products = catalog ?? [];
   const filter = search.trim().toLocaleLowerCase('es-BO');
-  const visible = variants?.filter(v => (!category || v.category === category) && (!size || v.size === size)
-    && [v.product_name, v.color, v.size, v.category].some(value => value.toLocaleLowerCase('es-BO').includes(filter)))
-    .sort((a, b) => sort === 'low' ? a.base_price - b.base_price
-      : sort === 'high' ? b.base_price - a.base_price : a.product_name.localeCompare(b.product_name, 'es'));
-  const categories = [...new Set(variants?.map(v => v.category))];
-  const sizes = [...new Set(variants?.map(v => v.size))];
-  const featured = variants?.find(v => v.image_path);
-  const estimate = lines.reduce((total, line) =>
-    total + (Number.isFinite(line.quantity) ? line.quantity * line.variant.base_price : 0), 0);
+  const visible = products.filter(product => (!category || product.category === category)
+    && (!size || product.variants.some(variant => variant.size === size))
+    && [product.name, product.category, ...product.variants.flatMap(variant => [variant.color, variant.size])]
+      .some(value => value.toLocaleLowerCase('es-BO').includes(filter)))
+    .sort((a, b) => {
+      if (sort !== 'name') {
+        if (!a.variants.length && b.variants.length) return 1;
+        if (!b.variants.length && a.variants.length) return -1;
+      }
+      const firstPrice = Math.min(...a.variants.map(variant => variant.base_price));
+      const secondPrice = Math.min(...b.variants.map(variant => variant.base_price));
+      return sort === 'low' ? firstPrice - secondPrice
+        : sort === 'high' ? secondPrice - firstPrice : a.name.localeCompare(b.name, 'es');
+    });
+  const categories = [...new Set(products.map(p => p.category))];
+  const sizes = garmentSizes;
+  const featured = products.find(p => p.image_path && p.variants.length) ?? products.find(p => p.image_path);
+  const featuredPrice = featured?.variants.length ? Math.min(...featured.variants.map(v => v.base_price)) : null;
 
-  return <main className="portal-shell client-shell">
-    <a className="client-skip" href="#catalog-title">Ir al contenido</a>
+  const quantity=draft.batches.reduce((sum,b)=>sum+units(b.sizes),0);
+  return <main className="portal-shell client-shell storefront">
+    <a className="client-skip" href="#catalog-title">Ir al catálogo</a>
     <header className="client-header">
-      <button className="client-brand" onClick={() => setSection('catalog')} aria-label="TextilFlow, inicio">
-        <span className="client-mark">TF</span><span>TEXTIL<br />FLOW<small>HECHO PARA TI</small></span>
-      </button>
-      <nav aria-label="Navegación del portal" className="client-nav">
-        <button aria-current={section === 'catalog' ? 'page' : undefined} onClick={() => setSection('catalog')}>Catálogo</button>
-        {session && <button aria-current={section === 'activity' ? 'page' : undefined}
-          onClick={() => setSection('activity')}>Mis cotizaciones y pedidos</button>}
+      <button className="client-brand" onClick={()=>navigate('inicio')} aria-label="TextilFlow, inicio"><span className="client-mark">TF</span><span>TEXTIL<br/>FLOW<small>HECHO PARA TI</small></span></button>
+      <nav className="client-nav" aria-label="Navegación del portal">
+        <button onClick={()=>navigate('negocio')}>El taller</button><button aria-current={catalogPage?'page':undefined} onClick={()=>navigate('catalog-title')}>Catálogo</button>
+        <button onClick={()=>navigate('contacto')}>Contacto</button>
+        {customer && <><button aria-current={route==='actividad'?'page':undefined} onClick={()=>navigate('actividad')}>Mis cotizaciones y pedidos</button><button aria-current={route==='perfil'?'page':undefined} onClick={()=>navigate('perfil')}>Mi perfil</button></>}
       </nav>
-      <button className="portal-secondary client-bag" onClick={() => {
-        setSection('catalog');
-        requestAnimationFrame(() => document.getElementById('request-title')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-      }}>Mi selección <span>{lines.length}</span></button>
+      <button type="button" className="client-theme-toggle" onClick={() => setDarkMode(value => !value)} aria-pressed={darkMode} aria-label={darkMode ? 'Activar modo claro' : 'Activar modo oscuro'}><span aria-hidden="true">{darkMode ? '☀' : '☾'}</span><span>{darkMode ? 'Modo claro' : 'Modo oscuro'}</span></button>
+      <button className="portal-secondary client-bag" onClick={()=>navigate('request-title')}>Mi selección <span>{quantity}</span></button>
       {session ? <button className="portal-secondary" disabled={submitting} onClick={signOut}>Cerrar sesión</button>
-        : portalDb && session === null && <button className="portal-secondary"
-          onClick={() => setShowLogin(value => !value)}>{showLogin ? 'Ocultar acceso' : 'Acceder'}</button>}
+        : session===null && portalDb && <button className="portal-secondary" onClick={()=>setAccess('login')}>Acceder</button>}
     </header>
-    {!portalDb && <p role="alert" className="portal-error">El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.</p>}
-    {showLogin && session === null && <div className="client-access"><div>
-      <p className="portal-kicker">Tu espacio TextilFlow</p><h2>Cada idea empieza<br />con una prenda.</h2>
-      <p>Accede para enviar tu selección al taller y seguir tus cotizaciones y pedidos.</p>
-    </div><PortalAuth allowSignUp /></div>}
-    {error && <p role="alert" className="portal-error">{error}</p>}
-    {message && <p role="status">{message}</p>}
-    {session && section === 'activity' ? <CustomerActivity key={session.user.id} onSelectCatalog={() => setSection('catalog')} />
-      : <>
-        <section className="client-hero" aria-labelledby="client-title">
-          <div className="client-hero-copy"><p className="portal-kicker">TextilFlow · Colección personalizable</p>
-            <h1 id="client-title">Tu estilo.<br /><em>Tu propia historia.</em></h1>
-            <p>Encuentra tu prenda, elige tu talla y cuéntanos cómo quieres hacerla tuya. Nosotros nos encargamos de darle forma.</p>
-            <a className="client-link-button" href="#catalog-title">Explorar prendas <span aria-hidden="true">↗</span></a>
-            <span className="client-hero-note">De tu selección al taller, en un solo lugar.</span>
-          </div>
-          <div className="client-hero-visual">
-            {featured?.image_path && portalDb ? <img
-              src={portalDb.storage.from('product-images').getPublicUrl(featured.image_path).data.publicUrl}
-              alt={featured.product_name} width={640} height={640} />
-              : <span className="client-monogram" aria-hidden="true">TF</span>}
-            <div className="client-hero-caption"><span>Una base para tus ideas</span><strong>{featured?.product_name ?? 'Prendas con identidad'}</strong></div>
-          </div>
-        </section>
-        <div className="client-steps" aria-label="Cómo solicitar tu prenda">
-          <p><span>01</span> Elige tus prendas</p><p><span>02</span> Cuéntanos tu idea</p><p><span>03</span> Recibe tu cotización</p>
-        </div>
+    {!portalDb && <p className="portal-error" role="alert">El catálogo está temporalmente fuera de servicio.</p>}
+    {sessionId && currentAccount === null && <p role="status">Verificando tu cuenta de cliente…</p>}
+    {profileError && <p className="portal-error" role="alert">{profileError}{' '}
+      <button className="portal-secondary" onClick={() => { setAccount(null); setProfileRetry(value => value + 1); }}>Verificar cuenta</button>
+    </p>}
+    {message && <div className="store-notice" role="status">{message} {quantity>0 && catalogPage &&
+      <button className="order-text" onClick={()=>navigate('request-title')}>Ver mi selección ({quantity})</button>}</div>}
+    {error && !catalogPage && <p className="portal-error" role="alert">{error}</p>}
+    {route==='perfil' && session && customer ? <><CustomerProfile key={session.user.id} email={session.user.email??''}
+      onSaved={data => setAccount({ id: session.user.id, profile: data })}/>
+      {!!draft.batches.length && <button onClick={()=>navigate('request-title')}>Volver a mi selección</button>}</>
+     : route==='actividad' && session && customer ? <CustomerActivity key={session.user.id} onSelectCatalog={()=>navigate('catalog-title')}/>
+     : !catalogPage ? <><StoreLanding signedIn={!!session} onRegister={()=>setAccess('register')}
+       featured={featured?.image_path && portalDb ? {name:featured.name,photo:portalDb.storage.from('product-images').getPublicUrl(featured.image_path).data.publicUrl,
+       price:featuredPrice===null?undefined:amounts.format(featuredPrice)}:undefined}/>
+       <StoreContact onSelect={()=>navigate('request-title')}/></> : <>
         <div className="client-shop">
         <section className="portal-stack client-catalog" aria-labelledby="catalog-title">
-          <div className="client-section-heading"><div><p className="portal-kicker">Encuentra tu próxima prenda</p>
-            <h2 id="catalog-title" tabIndex={-1}>Catálogo</h2></div><span aria-live="polite">{visible ? `${visible.length} variantes` : 'Colección TextilFlow'}</span></div>
+          <div className="client-section-heading"><div><p className="portal-kicker">CATÁLOGO DE PRODUCTOS</p>
+            <h2 id="catalog-title" tabIndex={-1}>Encuentra tu prenda</h2><p>Elige un modelo y dinos cuántas unidades necesitas.</p></div><span aria-live="polite">{catalogError ? 'Catálogo no disponible' : catalog === null ? 'Cargando…' : `${visible.length} ${visible.length===1?'producto':'productos'}`}</span></div>
+          <div className="client-journey" aria-label="Cómo solicitar una cotización"><span><b>1</b> Elige tus prendas</span><span><b>2</b> Envía tu solicitud</span><span><b>3</b> Revisa la oferta</span></div>
           <div className="client-filters">
             <label>Buscar prendas<input type="search" placeholder="Nombre, color o talla…" value={search} onChange={e => setSearch(e.target.value)} /></label>
-            <label>Talla<select aria-label="Talla" value={size} onChange={e => setSize(e.target.value)}><option value="">Todas</option>
+            <label>Talla publicada<select aria-label="Talla publicada" value={size} onChange={e => setSize(e.target.value)}><option value="">Todas las prendas</option>
               {sizes.map(value => <option key={value}>{value}</option>)}</select></label>
             <label>Ordenar por<select aria-label="Ordenar por" value={sort} onChange={e => setSort(e.target.value)}>
               <option value="name">Nombre</option><option value="low">Menor precio</option><option value="high">Mayor precio</option>
@@ -237,68 +299,53 @@ function App() {
           {catalogError ? <div className="portal-actions">
             <p role="alert" className="portal-error">{catalogError}</p>
             <button onClick={() => setCatalogRefresh(value => value + 1)}>Reintentar catálogo</button>
-          </div> : !portalDb ? null : visible === undefined ? <p role="status">Cargando catálogo…</p> : visible.length === 0
-            ? <div className="client-empty">{variants?.length ? <>
+          </div> : !portalDb ? null : catalog === null ? <p role="status">Conectando con el catálogo de TextilFlow…</p> : visible.length === 0
+            ? <div className="client-empty">{products.length ? <>
               <h3>No encontramos prendas para esta selección.</h3><p>Prueba otra categoría, talla o palabra.</p>
               <button className="portal-secondary" onClick={() => { setSearch(''); setCategory(''); setSize(''); }}>Limpiar filtros</button>
-            </> : <><h3>Estamos preparando nuestra colección.</h3><p>Aún no hay prendas disponibles en el catálogo público.</p>
+            </> : <><h3>Todavía no hay prendas visibles.</h3><p>Las prendas estarán disponibles aquí cuando el taller las publique.</p>
               <button className="portal-secondary" onClick={() => setCatalogRefresh(value => value + 1)}>Actualizar catálogo</button></>}</div> : <div className="portal-grid client-products">
-              {visible.map(variant => <article key={variant.variant_id} className="portal-card client-product">
-                <div className="client-product-image">{portalDb && variant.image_path ? <img className="portal-product-photo"
-                  src={portalDb.storage.from('product-images').getPublicUrl(variant.image_path).data.publicUrl}
-                  alt={`${variant.product_name} · ${variant.color}`} width={640} height={640} loading="lazy" />
-                  : <span className="client-no-photo">Fotografía pendiente</span>}
-                  {variant.allows_customization && <span className="client-custom">Personalizable</span>}
-                </div>
-                <div className="client-product-info">
-                <span className="portal-badge">{variant.category}</span>
-                <h3>{variant.product_name}</h3>
-                <p>{variant.color} · {variant.size}</p>
-                {variant.description && <p className="portal-muted">{variant.description}</p>}
-                <p className="client-price">{amounts.format(variant.base_price)} <small>/ unidad</small></p>
-                <p className="portal-muted">Mínimo por producto: {variant.min_quantity}
-                  {variant.max_quantity !== null && ` · Máximo: ${variant.max_quantity}`}</p>
-                <button type="button" disabled={submitting || lines.length >= 30
-                  || lines.some(line => line.variant.variant_id === variant.variant_id)}
-                  onClick={() => add(variant)}>Agregar a cotización</button>
-                </div>
-              </article>)}
-            </div>}
+
+              {visible.map(product=><article key={product.key} className="portal-card client-product">
+                <button type="button" className="client-product-image order-card-photo" aria-label={'Configurar '+product.name} disabled={submitting || draft.batches.length>=30} onClick={()=>setEditor({product})}>
+                  {product.image_path && portalDb ? <img className="portal-product-photo" src={portalDb.storage.from('product-images').getPublicUrl(product.image_path).data.publicUrl} alt={product.name}/> : 'Fotografía pendiente'}
+                </button>
+                <div className="client-product-info"><span className="portal-badge">{product.category}</span>
+                  <h3>{product.name}</h3>{product.description && <p>{product.description}</p>}
+                  {product.variants.length>0 && <p>Desde {amounts.format(Math.min(...product.variants.map(v=>v.base_price)))} por unidad</p>}
+                  <button disabled={submitting || draft.batches.length>=30} onClick={()=>setEditor({product})}>Cotizar prenda</button></div>
+              </article>)}</div>}
         </section>
-        <aside className="portal-card client-selection" aria-labelledby="request-title">
-          <p className="portal-kicker">De la idea a la prenda</p>
-          <h2 id="request-title" tabIndex={-1}>Tu selección</h2>
-          {!lines.length ? <div className="client-empty-selection"><span aria-hidden="true">＋</span>
-            <p>Empieza por una prenda que te guste.</p><small>Agrega tallas y cantidades para solicitar una cotización al taller.</small></div> :
-          <form onSubmit={requestQuote}>
-            {lines.map(({ variant, quantity }) => <div className="client-selected-line" key={variant.variant_id}>
-              <label>{variant.product_name} · {variant.color} · {variant.size}
-                <input type="number" min={1} max={100000} step={1} required disabled={submitting}
-                  value={Number.isNaN(quantity) ? '' : quantity}
-                  onChange={e => {
-                    const count = e.target.valueAsNumber;
-                    setLines(current => current.map(line => line.variant.variant_id === variant.variant_id
-                      ? { ...line, quantity: count } : line));
-                  }} />
-              </label>
-              <button type="button" className="portal-secondary" disabled={submitting}
-                onClick={() => setLines(current => current.filter(line => line.variant.variant_id !== variant.variant_id))}>
-                Quitar
-              </button>
-            </div>)}
-            <label>Notas de personalización o entrega
-              <textarea maxLength={500} placeholder="Describe el estampado, bordado o detalle que tienes en mente…" disabled={submitting} value={notes} onChange={e => setNotes(e.target.value)} />
-            </label>
-            <div className="client-estimate"><span>Importe de referencia</span><strong>{amounts.format(estimate)}</strong></div>
-            <p className="portal-muted">El taller confirmará el precio final con tu personalización y entrega antes de que apruebes la oferta.</p>
-            {session ? <button disabled={submitting}>{submitting ? 'Enviando…' : 'Enviar solicitud'}</button>
-              : <button type="button" onClick={() => { setShowLogin(true); window.scrollTo(0, 0); }}>Acceder para enviar</button>}
-          </form>}
-        </aside>
-        </div>
-      </>}
-    <footer className="client-footer"><strong>TEXTILFLOW</strong><span>Prendas con identidad. Ideas que toman forma.</span></footer>
+        <aside id="request-selection" className="portal-card client-selection" aria-labelledby="request-title">
+          <div className="selection-heading"><div><p className="portal-kicker">TU SOLICITUD</p><h2 id="request-title" tabIndex={-1}>Tu selección</h2></div><span className="selection-count">{quantity} {quantity === 1 ? 'unidad' : 'unidades'}</span></div>
+          {!draft.batches.length && <div className="selection-empty"><span aria-hidden="true">✦</span><p>Tu selección está vacía. Elige una prenda para agregar tallas y cantidades.</p></div>}
+          {draft.batches.map(b=><div key={b.id} className="batch-summary"><strong>{b.name}</strong><span>{breakdown(b.sizes)}</span>
+            <span>{b.color?.startsWith('#') && <i className="batch-swatch" style={{background:b.color}}/>}{b.color || 'Color por definir'}</span><div className="store-actions">
+            <button className="order-text" disabled={submitting} onClick={()=>{const product=products.find(p=>p.key===b.productId);
+              if(product)setEditor({product,batch:b});else setError('Esta prenda ya no está disponible. Quítala para continuar.');}}>Editar</button>
+            <button className="order-text" disabled={submitting} onClick={()=>{pendingFiles.current.delete(b.id);updateDraft({batches:draft.batches.filter(x=>x.id!==b.id)});}}>Quitar</button></div></div>)}
+          <label>Detalles de personalización<textarea maxLength={500} placeholder="Estampado, bordado, fecha estimada o preguntas al taller" disabled={submitting}
+            value={draft.notes} onChange={e=>updateDraft({notes:e.target.value})}/></label>
+          {!!quantity && <label>Entrega<select value={draft.delivery} disabled={submitting} onChange={e=>updateDraft({delivery:e.target.value as Draft['delivery']})}>
+            <option value="pickup">Recojo en taller</option><option value="delivery">Entrega a domicilio</option></select></label>}
+          {draft.delivery==='delivery' && (customer ? <><p>{profile?.address ? profile.address.address_line+', '+profile.address.city : 'Guarda una dirección para recibir el pedido.'}</p>
+            <button className="order-text" onClick={()=>navigate('perfil')}>Editar dirección de entrega</button></> : <p>Usaremos la dirección de tu perfil al enviar.</p>)}
+          {storageError && <p role="alert">El navegador no pudo guardar el borrador. Mantén esta pestaña abierta.</p>}
+          {error && <p role="alert" className="portal-error">{error}</p>}
+          <div className="client-estimate"><span>Total de prendas</span><strong>{quantity}</strong></div>
+          <p className="selection-help">El taller revisará tu solicitud y te enviará una oferta con el precio final.</p>
+          <button disabled={!quantity || submitting || session===undefined || (Boolean(sessionId) && !customer) || catalog===null || !portalDb} onClick={submit}>{submitting?'Enviando…':'Solicitar cotización'}</button>
+        </aside></div></>}
+    {catalogPage && quantity > 0 && !selectionVisible && <button type="button" className="mobile-selection-shortcut" onClick={() => navigate('request-title')}>Ver mi selección <span>{quantity} {quantity === 1 ? 'unidad' : 'unidades'} ↓</span></button>}
+    {editor && <GarmentWindow product={editor.product} batch={editor.batch}
+      pendingFile={editor.batch ? pendingFiles.current.get(editor.batch.id) ?? null : null}
+      signedIn={Boolean(session)}
+      otherUnits={draft.batches.filter(b=>b.productId===editor.product.key && b.id!==editor.batch?.id).reduce((n,b)=>n+units(b.sizes),0)}
+      onClose={()=>setEditor(null)} onSave={saveBatch}/>}
+    {access && !session && <StoreDialog small label={draft.pending?'Enviar tu cotización':'Tu cuenta'} onClose={()=>{setAccess(null);setDraft(old=>({...old,pending:false}));}}>
+      <div className="order-auth">{draft.pending && <p>Tu selección está guardada. Inicia sesión o crea tu cuenta para enviarla al taller y seguir tu pedido.</p>}
+        <PortalAuth allowSignUp initialRegister={access==='register'}/></div></StoreDialog>}
+    <footer className="client-footer"><strong>TEXTILFLOW</strong><span>Taller de prendas personalizadas</span></footer>
   </main>;
 }
-
 createRoot(document.getElementById('root')!).render(<App />);

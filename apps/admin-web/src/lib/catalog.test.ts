@@ -369,7 +369,7 @@ describe('Imágenes de productos', () => {
     expect(q.update).toHaveBeenCalledWith({ image_path: path });
   });
 
-  it('elimina la imagen anterior después de subir la nueva', async () => {
+  it('conserva la imagen anterior para diseños históricos', async () => {
     const q = makeQuery({ data: null, error: null });
     mocks.from.mockReturnValue(q);
 
@@ -379,7 +379,7 @@ describe('Imágenes de productos', () => {
 
     await uploadProductImage('product-1', file, 'anterior/foto.jpg');
 
-    expect(mocks.remove).toHaveBeenCalledWith(['anterior/foto.jpg']);
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 
   it('elimina la imagen nueva si falla la actualización del producto', async () => {
@@ -401,27 +401,27 @@ describe('Imágenes de productos', () => {
     expect(mocks.remove).toHaveBeenCalled();
   });
 
-  it('actualiza el producto y elimina su imagen', async () => {
+  it('desasocia la imagen del producto sin eliminar el archivo histórico', async () => {
     const q = makeQuery({ data: null, error: null });
     mocks.from.mockReturnValue(q);
 
     await removeProductImage('product-1', 'product-1/foto.png');
 
     expect(q.update).toHaveBeenCalledWith({ image_path: null });
-    expect(mocks.remove).toHaveBeenCalledWith(['product-1/foto.png']);
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 
-  it('propaga errores al eliminar una imagen del almacenamiento', async () => {
-    const q = makeQuery({ data: null, error: null });
-    mocks.from.mockReturnValue(q);
-    mocks.remove.mockResolvedValue({
+  it('propaga errores al desasociar una imagen', async () => {
+    const q = makeQuery({
       data: null,
       error: { code: '42501', message: 'Sin permiso' },
     });
+    mocks.from.mockReturnValue(q);
 
     await expect(
       removeProductImage('product-1', 'foto.png'),
     ).rejects.toMatchObject({ code: '42501' });
+    expect(mocks.remove).not.toHaveBeenCalled();
   });
 });
 

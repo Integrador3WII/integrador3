@@ -169,6 +169,10 @@ describe('adminQuotes.ts - detalle de cotización', () => {
 
     await expect(getAdminQuote('quote-1')).resolves.toEqual({
       quote,
+      address: undefined,
+      linkedOrder: undefined,
+      batches: [],
+      productRequest: undefined,
       items: [{ ...items[0], ...pricing[0] }],
       totals,
       history,

@@ -98,7 +98,11 @@ it('envía precios, descuento, envío y vigencia de la solicitud seleccionada', 
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
-    quote: { id: 'q', status: 'submitted', valid_until: '2026-12-01' },
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
+    quote: { id: 'q', status: 'submitted', valid_until: '2099-12-01' },
     items: [
       {
         id: 'i',
@@ -133,7 +137,7 @@ it('envía precios, descuento, envío y vigencia de la solicitud seleccionada', 
     { i: '50' },
     '200',
     '0',
-    '2026-12-01',
+    '2099-12-01',
   );
 });
 
@@ -144,7 +148,11 @@ it('convierte solo una oferta aprobada y presenta el identificador devuelto', as
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
-    quote: { id: 'q', status: 'approved' },
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
+    quote: { id: 'q', status: 'approved', quote_number: 'COT-1' },
     items: [],
     totals: { id: 'q', total: 110 },
     history: [],
@@ -159,8 +167,8 @@ it('convierte solo una oferta aprobada y presenta el identificador devuelto', as
   expect(await screen.findByText(/Pedido disponible: pedido-unico/))
     .toBeInTheDocument();
 
-  expect(screen.getByRole('button', { name: 'Convertir a pedido' }))
-    .toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Convertir a pedido' }))
+    .not.toBeInTheDocument();
 });
 
 it.each(['-1', 'NaN', '1.234', '', '1e4'])(
@@ -177,6 +185,10 @@ it('permite reintentar la carga del detalle después de un error', async () => {
   vi.mocked(api.getAdminQuote)
     .mockRejectedValueOnce(new Error('No se pudo cargar el detalle'))
     .mockResolvedValueOnce({
+      address: null,
+      linkedOrder: null,
+      batches: [],
+      productRequest: null,
       quote: { id: 'q-3', status: 'submitted' },
       items: [],
       totals: { id: 'quote-total', subtotal: 0, discount_amount: 0, shipping_amount: 0, total: 0 },
@@ -202,6 +214,10 @@ it('muestra los importes históricos de una cotización que ya no es editable', 
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: {
       id: 'q-4',
       quote_number: 'COT-104',
@@ -246,6 +262,10 @@ it('muestra los servicios de una prenda y su modalidad de cobro', async () => {
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-5', status: 'submitted' },
     items: [
       {
@@ -291,6 +311,10 @@ it('envía correctamente una oferta y muestra la confirmación', async () => {
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-6', status: 'submitted', valid_until: '2026-12-20' },
     items: [
       {
@@ -333,6 +357,10 @@ it('muestra el error del servidor cuando falla la conversión a pedido', async (
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-7', status: 'approved' },
     items: [],
     totals: { id: 'quote-total', subtotal: 0, discount_amount: 0, shipping_amount: 0, total: 0 },
@@ -379,6 +407,10 @@ it('muestra el historial con estados desconocidos y usuario del sistema', async 
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: {
       id: 'q-10',
       quote_number: 'COT-110',
@@ -427,6 +459,10 @@ it('permite editar y enviar una cotización en revisión', async () => {
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-review', status: 'under_review' },
     items: [
       {
@@ -474,6 +510,10 @@ it('mantiene la vista previa disponible aunque el importe introducido sea invál
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-invalid', status: 'submitted' },
     items: [
       {
@@ -508,6 +548,10 @@ it('deshabilita el envío cuando la cotización no contiene prendas', async () =
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-empty', status: 'submitted' },
     items: [],
     totals: { id: 'quote-total', subtotal: 0, discount_amount: 0, shipping_amount: 0, total: 0 },
@@ -528,6 +572,10 @@ it('muestra los valores alternativos cuando faltan datos de prendas y servicios'
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: {
       id: 'q-fallback',
       status: 'submitted',
@@ -578,6 +626,10 @@ it('cierra el detalle al pulsar Escape', async () => {
   });
 
   vi.mocked(api.getAdminQuote).mockResolvedValue({
+    address: null,
+    linkedOrder: null,
+    batches: [],
+    productRequest: null,
     quote: { id: 'q-escape', status: 'rejected' },
     items: [],
     totals: { id: 'quote-total', subtotal: 0, discount_amount: 0, shipping_amount: 0, total: 0 },

@@ -5,6 +5,7 @@ import CatalogManagement from './CatalogManagement';
 import InventoryManagement from './InventoryManagement';
 import OrderManagement from './OrderManagement';
 import QuoteManagement from './QuoteManagement';
+import ReportsManagement from './ReportsManagement';
 import MaterialsProduction from './MaterialsProduction';
 import './catalog.css';
 import { supabase } from '../lib/supabase';
@@ -13,7 +14,7 @@ import { displayAmount } from '../lib/adminOrders';
 import { getAccountAccess, roleLabel, type AccountAccess } from '../lib/adminUsers';
 
 type Props = { session?: Session };
-type View = 'dashboard' | 'users' | 'catalog' | 'inventory' | 'materials' | 'orders' | 'quotes';
+type View = 'dashboard' | 'users' | 'catalog' | 'inventory' | 'materials' | 'orders' | 'quotes' | 'reports';
 
 const navigation: Array<{ label: string; icon: string; view: View }> = [
   { label: 'Resumen', icon: '▦', view: 'dashboard' },
@@ -23,11 +24,26 @@ const navigation: Array<{ label: string; icon: string; view: View }> = [
   { label: 'Materiales y producción', icon: '◌', view: 'materials' },
   { label: 'Pedidos', icon: '▣', view: 'orders' },
   { label: 'Cotizaciones', icon: '▥', view: 'quotes' },
+  { label: 'Reportes', icon: '▨', view: 'reports' },
 ];
+const viewLabels: Record<View, string> = {
+  dashboard: 'Resumen general', users: 'Administración de usuarios', catalog: 'Catálogo de prendas',
+  inventory: 'Prendas terminadas', materials: 'Materiales y producción', orders: 'Gestión de pedidos',
+  quotes: 'Gestión de cotizaciones', reports: 'Reportes del taller',
+};
 
 function AdminDashboard({ session }: Props) {
   const [darkMode, setDarkMode] = useState(false);
   const [view, setView] = useState<View>('dashboard');
+  const [orderId, setOrderId] = useState<string>();
+  function openView(next: View) {
+    setOrderId(undefined);
+    setView(next);
+  }
+  function openOrder(id: string) {
+    setOrderId(id);
+    setView('orders');
+  }
   const userId = session?.user.id;
   const [account, setAccount] = useState<{ id: string; access: AccountAccess | null }>();
   const access = account && account.id === userId ? account.access : null;
@@ -52,11 +68,11 @@ function AdminDashboard({ session }: Props) {
   return (
     <div className={`app-shell admin-shell ${darkMode ? 'dark-mode' : ''} ${view === 'dashboard' ? 'dashboard-only' : 'users-view'}`}>
       <aside className="sidebar" aria-label="Navegación administrativa">
-        <button className="sidebar-brand" type="button" onClick={() => setView('dashboard')} aria-label="TextilFlow, inicio">
+        <button className="sidebar-brand" type="button" onClick={() => openView('dashboard')} aria-label="TextilFlow, inicio">
           <span className="brand-mark">TF</span><span className="brand-word"><strong>TEXTIL<br />FLOW</strong><small>ADMIN</small></span>
         </button>
         <nav className="sidebar-nav">
-          {navigation.map((item) => <button aria-label={item.label} aria-current={view === item.view ? 'page' : undefined} className={`sidebar-link ${view === item.view ? 'active' : ''}`} type="button" onClick={() => setView(item.view)} key={item.label}><span aria-hidden="true">{item.icon}</span><small>{item.label}</small></button>)}
+          {navigation.map((item) => <button aria-label={item.label} aria-current={view === item.view ? 'page' : undefined} className={`sidebar-link ${view === item.view ? 'active' : ''}`} type="button" onClick={() => openView(item.view)} key={item.label}><span aria-hidden="true">{item.icon}</span><small>{item.label}</small></button>)}
         </nav>
         <div className="sidebar-footer">
           <button className="theme-toggle" type="button" aria-label={darkMode ? 'Modo claro' : 'Modo oscuro'} onClick={() => setDarkMode((value) => !value)} aria-pressed={darkMode}>
@@ -68,7 +84,7 @@ function AdminDashboard({ session }: Props) {
 
       <main className="main-content" id="dashboard">
         <header className="topbar admin-topbar">
-          <div><p className="eyebrow">TextilFlow 2.0 · Centro de operaciones</p><span className="page-context">{{ dashboard: 'Resumen general', users: 'Administración de usuarios', catalog: 'Catálogo de prendas', inventory: 'Prendas terminadas', materials: 'Materiales y producción', orders: 'Gestión de pedidos', quotes: 'Gestión de cotizaciones' }[view]}</span></div>
+          <div><p className="eyebrow">TextilFlow 2.0 · Centro de operaciones</p><span className="page-context">{viewLabels[view]}</span></div>
           <div className="topbar-actions"><span className="live-status"><i /> Operación activa</span><div className="user-profile"><div className="avatar">TF</div><div><strong>{session?.user.email ?? 'Admin TextilFlow'}</strong><span>{accountLabel}</span></div>{session && <button className="logout-button" onClick={handleSignOut}>Salir</button>}</div></div>
         </header>
 
@@ -77,8 +93,9 @@ function AdminDashboard({ session }: Props) {
         {view === 'catalog' && <CatalogManagement />}
         {view === 'inventory' && <InventoryManagement userId={session?.user.id} />}
         {view === 'materials' && <MaterialsProduction />}
-        {view === 'orders' && <OrderManagement />}
-        {view === 'quotes' && <QuoteManagement />}
+        {view === 'orders' && <OrderManagement key={orderId ?? 'list'} initialOrderId={orderId} />}
+        {view === 'quotes' && <QuoteManagement onOpenOrder={openOrder} />}
+        {view === 'reports' && <ReportsManagement openOrder={openOrder} />}
       </main>
     </div>
   );

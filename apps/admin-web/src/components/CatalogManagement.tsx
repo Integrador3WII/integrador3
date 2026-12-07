@@ -92,7 +92,13 @@ function CatalogEditor({ editor, categories, onClose, onSaved }: { editor: Edito
     try {
       if (editor.type === 'category') await saveCategory({ name: value('name'), slug: value('slug') || slugify(value('name')), description: value('description'), is_active: form.has('active') }, editor.value?.id);
       if (editor.type === 'product') {
-        const productId = await saveProduct({ name: value('name'), slug: value('slug') || slugify(value('name')), description: value('description'), category_id: value('category'), allows_customization: form.has('customization'), status: (editor.value ? value('status') : 'draft') as CatalogStatus, image_path: editor.value?.image_path ?? null }, editor.value?.id);
+        const min = Number(value('min-quantity'));
+        const max = value('max-quantity') ? Number(value('max-quantity')) : null;
+        if (!Number.isInteger(min) || min < 1 || min > 100000 ||
+          (max !== null && (!Number.isInteger(max) || max < min || max > 100000))) {
+          throw new Error('El máximo debe ser igual o mayor al mínimo, entre 1 y 100.000 unidades.');
+        }
+        const productId = await saveProduct({ name: value('name'), slug: value('slug') || slugify(value('name')), description: value('description'), category_id: value('category'), allows_customization: form.has('customization'), status: (editor.value ? value('status') : 'draft') as CatalogStatus, image_path: editor.value?.image_path ?? null, min_order_quantity: min, max_order_quantity: max }, editor.value?.id);
         const image = form.get('image');
         if (image instanceof File && image.size > 0) await uploadProductImage(productId, image, editor.value?.image_path ?? null);
         if (form.get('remove-image') === 'on' && editor.value?.image_path) await removeProductImage(productId, editor.value.image_path);
@@ -112,8 +118,12 @@ function CatalogEditor({ editor, categories, onClose, onSaved }: { editor: Edito
         {editor.type === 'category' ? <label className="catalog-checkbox"><input type="checkbox" name="active" defaultChecked={editor.value?.is_active ?? true} />Categoría activa</label> : <>
           <label>Categoría<select name="category" required defaultValue={editor.value?.category_id ?? ''}><option value="" disabled>Selecciona una categoría</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}{!category.is_active ? ' (inactiva)' : ''}</option>)}</select></label>
           {!categories.length && <p className="catalog-help">Primero crea una categoría desde la pestaña Categorías.</p>}
-          {editor.value ? <StatusField value={editor.value.status} /> : <p className="catalog-help">Se creará como borrador. Agrega una variante antes de activarlo.</p>}
+          {editor.value ? <StatusField value={editor.value.status} /> : <p className="catalog-help">Se creará como borrador. Puedes activarlo para recibir cotizaciones aunque todavía no tenga variantes.</p>}
           <label className="catalog-checkbox"><input type="checkbox" name="customization" defaultChecked={editor.value?.allows_customization ?? true} />Permitir personalización</label>
+          <div className="form-row">
+            <label>Mínimo por prenda<input name="min-quantity" type="number" min="1" max="100000" step="1" required defaultValue={editor.value?.min_order_quantity ?? 1} /></label>
+            <label>Máximo por prenda<input name="max-quantity" type="number" min="1" max="100000" step="1" placeholder="100000" defaultValue={editor.value?.max_order_quantity ?? ''} /></label>
+          </div>
           <ImageField product={editor.value} />
         </>}
       </> : <>

@@ -6,6 +6,10 @@
   "scripts": {
     "dev": "vite --port 5175",
     "build": "tsc && vite build",
+    "test:quote": "vitest run tests/bulk-flow.test.tsx",
+    "test:unit": "vitest run tests/bulk-flow.test.tsx tests/draft-and-mask.test.ts",
+    "test:catalog": "node --test tests/publicCatalog.test.mjs",
+    "test:catalog:live": "node --test tests/liveCatalog.test.mjs",
     "dev:e2e": "vite --host 127.0.0.1 --port 5175 --strictPort"
   },
   "dependencies": {
@@ -14,6 +18,9 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.1.0",
+    "jsdom": "^26.0.0",
+    "vitest": "^4.1.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "typescript": "~5.7.2",

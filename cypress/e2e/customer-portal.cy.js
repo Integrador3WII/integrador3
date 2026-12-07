@@ -10,14 +10,13 @@
   });
 
   it('muestra correctamente el encabezado del portal', () => {
-    cy.contains('TextilFlow · Colección personalizable').should('be.visible');
-    cy.get('h1').should('contain.text', 'Tu estilo.');
+    cy.get('button[aria-label="TextilFlow, inicio"]').should('be.visible');
+    cy.get('h1').should('contain.text', 'Una idea.');
   });
 
   it('informa que Supabase necesita configuración', () => {
-    cy.contains(
-      'El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.'
-    ).should('be.visible');
+    cy.contains('El catálogo está temporalmente fuera de servicio.')
+      .should('be.visible');
   });
 
   it('mantiene visible el portal después de recargar la página', () => {
@@ -25,11 +24,10 @@
 
     cy.get('h1')
       .should('be.visible')
-      .and('contain.text', 'Tu estilo.');
+      .and('contain.text', 'Una idea.');
 
-    cy.contains(
-      'El catálogo está temporalmente fuera de servicio. Intenta nuevamente más tarde.'
-    ).should('be.visible');
+    cy.contains('El catálogo está temporalmente fuera de servicio.')
+      .should('be.visible');
   });
 
   viewports.forEach(({ name, width, height }) => {
@@ -40,7 +38,7 @@
       cy.get('.client-header').should('be.visible');
       cy.get('h1')
         .should('be.visible')
-        .and('contain.text', 'Tu estilo.');
+        .and('contain.text', 'Una idea.');
 
       cy.get('[role="alert"]').should('be.visible');
     });

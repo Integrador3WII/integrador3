@@ -3,8 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./garment": "./src/garment.ts",
+    "./GarmentPreview": "./src/GarmentPreview.tsx",
+    "./commerce": "./src/commerce.ts",
     "./portal": "./src/portal.tsx",
-    "./portal.css": "./src/portal.css"
+    "./portal.css": "./src/portal.css",
+    "./qr": "./src/qr.ts",
+    "./printDocument": "./src/printDocument.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

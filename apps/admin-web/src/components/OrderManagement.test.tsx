@@ -63,7 +63,8 @@ it('abre el detalle y presenta el precio histórico', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Ver pedido' }));
 
   expect(await screen.findByText('Polera histórica')).toBeInTheDocument();
-  expect(screen.getByText(/Estado:.*Total:/).textContent).toContain(api.displayAmount(100));
+  expect(screen.getAllByText('Confirmado').length).toBeGreaterThan(0);
+  expect(screen.getByText(/Subtotal:.*Total:/).textContent).toContain(api.displayAmount(100));
   expect(api.getAdminOrder).toHaveBeenCalledWith('pedido-1');
 });
 
@@ -167,9 +168,9 @@ it('mantiene el diálogo y explica un cambio rechazado por el servidor', async (
 
   fireEvent.click(screen.getByRole('button', { name: 'Confirmar cambio' }));
 
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    'Estado actualizado por otra persona',
-  );
+  expect(
+    await screen.findByText('Estado actualizado por otra persona'),
+  ).toHaveAttribute('role', 'alert');
 
   expect(screen.getByRole('dialog')).toBeInTheDocument();
 
@@ -189,7 +190,7 @@ it('busca pedidos mediante un UUID completo', async () => {
 
   await screen.findByText('No hay pedidos para esta consulta.');
 
-  fireEvent.change(screen.getByLabelText('Identificador completo'), {
+  fireEvent.change(screen.getByLabelText('Número o identificador del pedido'), {
     target: { value: uuid },
   });
 
@@ -311,7 +312,7 @@ it('limpia la búsqueda y recupera el listado completo', async () => {
 
   await screen.findByText('No hay pedidos para esta consulta.');
 
-  fireEvent.change(screen.getByLabelText('Identificador completo'), {
+  fireEvent.change(screen.getByLabelText('Número o identificador del pedido'), {
     target: { value: 'pedido-busqueda' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Buscar' }));
@@ -330,7 +331,7 @@ it('limpia la búsqueda y recupera el listado completo', async () => {
     expect(api.listAdminOrders).toHaveBeenLastCalledWith(0, '', {});
   });
 
-  expect(screen.getByLabelText('Identificador completo')).toHaveValue('');
+  expect(screen.getByLabelText('Número o identificador del pedido')).toHaveValue('');
 });
 
 it('quita todos los filtros aplicados al listado', async () => {
@@ -421,7 +422,7 @@ it('muestra los materiales reservados y consumidos y la entrega sin dirección',
   fireEvent.click(await screen.findByRole('button', { name: 'Ver pedido' }));
 
   expect(
-    await screen.findByText(/Entrega:.*Dirección no disponible/),
+    await screen.findByText(/Entrega: A domicilio · Dirección no disponible/),
   ).toBeInTheDocument();
 
   expect(screen.getByText('No disponible')).toBeInTheDocument();

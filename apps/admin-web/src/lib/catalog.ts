@@ -6,6 +6,8 @@ export type Product = {
   id: string; name: string; slug: string; description: string | null;
   category_id: string; status: CatalogStatus; allows_customization: boolean;
   image_path?: string | null;
+  min_order_quantity?: number;
+  max_order_quantity?: number | null;
   categories: Pick<Category, 'name' | 'is_active'> | null;
 };
 export type Variant = {
@@ -75,7 +77,7 @@ export async function saveCategory(input: Omit<Category, 'id'>, id?: string) {
 }
 
 export async function listProducts(page = 0, search = '', status = ''): Promise<Page<Product>> {
-  let query = client().from('products').select('id,name,slug,description,category_id,status,allows_customization,image_path,categories(name,is_active)', { count: 'exact' });
+  let query = client().from('products').select('id,name,slug,description,category_id,status,allows_customization,image_path,min_order_quantity,max_order_quantity,categories(name,is_active)', { count: 'exact' });
   if (search.trim()) query = query.ilike('name', `%${searchTerm(search)}%`);
   if (status) query = query.eq('status', status);
   const { data, error, count } = await query.order('created_at', { ascending: false }).order('id').range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1);
@@ -96,7 +98,7 @@ export function productImageUrl(path: string | null) {
   return client().storage.from('product-images').getPublicUrl(path).data.publicUrl;
 }
 
-export async function uploadProductImage(productId: string, file: File, previousPath?: string | null) {
+export async function uploadProductImage(productId: string, file: File, _previousPath?: string | null) {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Usa una imagen JPG, PNG o WebP.');
   if (file.size > 5 * 1024 * 1024) throw new Error('La imagen no puede superar 5 MB.');
   const extension = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
@@ -105,15 +107,14 @@ export async function uploadProductImage(productId: string, file: File, previous
   check(error);
   const { error: updateError } = await client().from('products').update({ image_path: path }).eq('id', productId);
   if (updateError) { await client().storage.from('product-images').remove([path]); check(updateError); }
-  if (previousPath) await client().storage.from('product-images').remove([previousPath]);
+  // Historical customer designs reference immutable image paths. Keep earlier photos.
   return path;
 }
 
-export async function removeProductImage(productId: string, path: string) {
+export async function removeProductImage(productId: string, _path: string) {
   const { error } = await client().from('products').update({ image_path: null }).eq('id', productId);
   check(error);
-  const result = await client().storage.from('product-images').remove([path]);
-  check(result.error);
+  // Detach the catalog photo without breaking already submitted designs and orders.
 }
 
 export async function listVariants(page = 0, search = '', productId?: string): Promise<Page<Variant>> {

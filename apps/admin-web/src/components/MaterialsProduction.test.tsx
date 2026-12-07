@@ -1,5 +1,4 @@
-﻿
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+﻿import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MaterialsProduction from './MaterialsProduction';
 import * as api from '../lib/materials';
@@ -455,7 +454,7 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    expect(screen.getByRole('button', { name: 'Editar receta' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Añadir o editar receta' })).toBeDisabled();
   });
 
   it('muestra un mensaje cuando no hay materiales ni variantes', async () => {
@@ -489,19 +488,19 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
     expect(await screen.findByDisplayValue('1.5')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Consumo por prenda'), {
+    fireEvent.change(screen.getByLabelText(/Consumo por prenda/), {
       target: { value: '2' },
     });
 
-    fireEvent.change(screen.getByLabelText(/Notas de la versión/i), {
+    fireEvent.change(screen.getByLabelText(/Notas de la receta/i), {
       target: { value: 'Nueva receta' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar receta' }));
 
     await waitFor(() => {
       expect(api.saveRecipe).toHaveBeenCalledWith(
@@ -527,21 +526,22 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
-    await screen.findByRole('button', { name: 'Publicar versión' });
+    await screen.findByRole('button', { name: 'Guardar receta' });
+    fireEvent.change(screen.getByLabelText('Material'), {
+      target: { value: 'material-1' },
+    });
 
     const addButton = screen.getByRole('button', {
-      name: /A.*adir material/i,
+      name: /Añadir otro material/i,
     });
 
     fireEvent.click(addButton);
 
     expect(screen.getAllByLabelText('Material')).toHaveLength(2);
 
-    const removeButtons = screen.getAllByRole('button', {
-      name: 'Quitar material',
-    });
+    const removeButtons = screen.getAllByRole('button', { name: 'Quitar' });
 
     expect(removeButtons).toHaveLength(2);
 
@@ -557,15 +557,18 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
-    await screen.findByRole('button', { name: 'Publicar versión' });
+    await screen.findByRole('button', { name: 'Guardar receta' });
+    fireEvent.change(screen.getByLabelText('Material'), {
+      target: { value: 'material-1' },
+    });
 
-    fireEvent.change(screen.getByLabelText('Consumo por prenda'), {
+    fireEvent.change(screen.getByLabelText(/Consumo por prenda/), {
       target: { value: '3' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar receta' }));
 
     await waitFor(() => {
       expect(api.saveRecipe).toHaveBeenCalledWith(
@@ -591,7 +594,7 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo cargar la receta',
@@ -605,10 +608,10 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'No se pudo cargar la receta actual.',
+      'No se pudo cargar la receta.',
     );
   });
 
@@ -621,15 +624,18 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
-    await screen.findByRole('button', { name: 'Publicar versión' });
+    await screen.findByRole('button', { name: 'Guardar receta' });
+    fireEvent.change(screen.getByLabelText('Material'), {
+      target: { value: 'material-1' },
+    });
 
-    fireEvent.change(screen.getByLabelText('Consumo por prenda'), {
+    fireEvent.change(screen.getByLabelText(/Consumo por prenda/), {
       target: { value: '2' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar receta' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo guardar la versión',
@@ -643,9 +649,9 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
-    await screen.findByRole('button', { name: 'Publicar versión' });
+    await screen.findByRole('button', { name: 'Guardar receta' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
@@ -716,15 +722,18 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
-    await screen.findByRole('button', { name: 'Publicar versión' });
+    await screen.findByRole('button', { name: 'Guardar receta' });
+    fireEvent.change(screen.getByLabelText('Material'), {
+      target: { value: 'material-1' },
+    });
 
-    fireEvent.change(screen.getByLabelText('Consumo por prenda'), {
+    fireEvent.change(screen.getByLabelText(/Consumo por prenda/), {
       target: { value: '1' },
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Publicar versión' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar receta' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'No se pudo guardar la receta.',
@@ -747,9 +756,9 @@ describe('Materiales y producción', () => {
 
     await screen.findByText('Polera básica');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Editar receta' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Añadir o editar receta' }));
 
     expect(await screen.findByDisplayValue('1')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Notas de la versión/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Notas de la receta/i)).toHaveValue('');
   });
 });

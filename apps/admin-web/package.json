@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "test": "vitest run",
-    "test:db": "node --test ../../supabase/tests/catalog-inventory.test.mjs ../../supabase/tests/admin-order-metrics.test.mjs ../../supabase/tests/order-quote-workflows.test.mjs ../../supabase/tests/materials-validation.test.mjs",
+    "test:db": "node --test ../../supabase/tests/catalog-inventory.test.mjs ../../supabase/tests/admin-order-metrics.test.mjs ../../supabase/tests/order-quote-workflows.test.mjs ../../supabase/tests/customer-personalization.test.mjs ../../supabase/tests/admin-order-reports.test.mjs ../../supabase/tests/materials-validation.test.mjs ../../supabase/tests/current-quality-workflow.test.mjs",
     "test:coverage": "vitest run --coverage",
     "test:concurrency": "node ../../supabase/tests/workflows-postgres.cjs",
     "typecheck": "tsc -b --pretty false",

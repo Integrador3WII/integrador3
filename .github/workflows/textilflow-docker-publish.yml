@@ -1,62 +1,195 @@
-name: Build and publish TextilFlow image
-
+name: Main - probar, publicar y desplegar
 on:
-  push:
-    branches:
-      - feature/TF-201-admin-dashboard
-      - codex/textilflow-docker-deploy
-    paths:
-      - 'apps/admin-web/**'
-      - 'packages/**'
-      - 'Dockerfile'
-      - 'compose.yaml'
-      - '.dockerignore'
-      - 'deploy/nginx.conf'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/textilflow-docker-publish.yml'
   workflow_dispatch:
-
+    inputs:
+      action:
+        description: 'Acción de infraestructura'
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+        required: true
+      confirm_destroy:
+        description: 'Para destruir, escribe DESTROY TEXTILFLOW'
+        type: string
+        required: false
 permissions:
   contents: read
-
+concurrency:
+  group: textilflow-oci-production
+  cancel-in-progress: false
 jobs:
-  docker:
+  validate_request:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      - name: Comprobar confirmación de destrucción
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirm_destroy }}
+        run: |
+          if [ "$ACTION" = destroy ] && [ "$CONFIRMATION" != 'DESTROY TEXTILFLOW' ]; then
+            echo '::error::Para destruir, escribe DESTROY TEXTILFLOW.'
+            exit 1
+          fi
+  tests:
+    needs: validate_request
+    if: github.event_name != 'workflow_dispatch' || inputs.action == 'deploy'
+    uses: ./.github/workflows/admin-web-ci.yml
+  qa_live:
+    needs: tests
+    runs-on: ubuntu-latest
+    env:
+      QA_SUPABASE_URL: ${{ vars.QA_SUPABASE_URL }}
+      QA_SUPABASE_PUBLISHABLE_KEY: ${{ vars.QA_SUPABASE_PUBLISHABLE_KEY }}
+      QA_SUPABASE_CUSTOMER_EMAIL: ${{ secrets.QA_SUPABASE_CUSTOMER_EMAIL }}
+      QA_SUPABASE_CUSTOMER_PASSWORD: ${{ secrets.QA_SUPABASE_CUSTOMER_PASSWORD }}
+      PRODUCTION_URL: ${{ vars.VITE_SUPABASE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          node-version: 22
+          cache: npm
+      - name: Verificar que QA es un proyecto separado
+        run: |
+          test -n "$QA_SUPABASE_URL" && test -n "$PRODUCTION_URL" && test -n "$QA_SUPABASE_PUBLISHABLE_KEY" && test -n "$QA_SUPABASE_CUSTOMER_EMAIL" && test -n "$QA_SUPABASE_CUSTOMER_PASSWORD" || { echo '::error::Configura las credenciales del proyecto Supabase de QA.'; exit 1; }
+          [ "${QA_SUPABASE_URL%/}" != "${PRODUCTION_URL%/}" ] || { echo '::error::QA debe usar un proyecto Supabase distinto al de producción.'; exit 1; }
+      - run: npm ci
+      - name: Verificar Auth, permisos, catálogo y Storage reales en QA
+        run: npm run test:qa:integration
+  docker:
+    needs: [tests, qa_live]
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.image.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar configuración pública
+        env:
+          URL: ${{ vars.VITE_SUPABASE_URL }}
+          PUBLIC_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || vars.VITE_SUPABASE_ANON_KEY }}
+        run: test -n "$URL" && test -n "$PUBLIC_KEY" || { echo '::error::Falta URL o clave pública de Supabase.'; exit 1; }
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-
-      - name: Prepare image tags
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ secrets.DOCKERHUB_USERNAME }}/textilflow
-          tags: |
-            type=raw,value=latest
-            type=sha,prefix=sha-
-
-      - name: Build and push image
-        uses: docker/build-push-action@v6
+      - name: Construir nombre de imagen inmutable
+        id: image
+        env:
+          DOCKER_USER: ${{ vars.DOCKERHUB_USERNAME }}
+        run: echo "image=${DOCKER_USER}/textilflow:sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          tags: |
+            ${{ steps.image.outputs.image }}
+            ${{ vars.DOCKERHUB_USERNAME }}/textilflow:latest
           build-args: |
             VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL }}
             VITE_SUPABASE_PUBLISHABLE_KEY=${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
             VITE_SUPABASE_ANON_KEY=${{ vars.VITE_SUPABASE_ANON_KEY }}
+            VITE_STORE_CONTACT_EMAIL=${{ vars.VITE_STORE_CONTACT_EMAIL }}
+            VITE_STORE_CONTACT_WHATSAPP=${{ vars.VITE_STORE_CONTACT_WHATSAPP }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-
+  provision:
+    needs: docker
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      ip: ${{ steps.apply.outputs.ip }}
+    defaults:
+      run:
+        working-directory: infrastructure/terraform
+    env: &terraform_env
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+      TF_VAR_private_key_path: ${{ runner.temp }}/oci_api_key.pem
+      TF_VAR_region: ${{ vars.OCI_REGION }}
+      TF_VAR_ssh_public_key: ${{ secrets.OCI_SSH_PUBLIC_KEY }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.OCI_STATE_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.OCI_STATE_SECRET_ACCESS_KEY }}
+      AWS_REGION: ${{ vars.OCI_REGION }}
+      STATE_BUCKET: ${{ vars.OCI_STATE_BUCKET }}
+      STATE_ENDPOINT: ${{ vars.OCI_STATE_S3_ENDPOINT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+          terraform_wrapper: false
+      - name: Preparar llave API y estado remoto
+        env:
+          OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+        run: |
+          test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY"
+          umask 077
+          printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=textilflow/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" -backend-config="skip_requesting_account_id=true" -backend-config="skip_metadata_api_check=true" -backend-config="use_path_style=true" -backend-config="skip_s3_checksum=true"
+      - name: Validar Terraform
+        run: terraform validate
+      - name: Crear o actualizar infraestructura
+        id: apply
+        run: |
+          terraform apply -input=false -auto-approve
+          echo "ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+  deploy:
+    needs: [docker, provision]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar Ansible
+        run: pipx install 'ansible-core==2.18.6'
+      - name: Configurar VM y contenedores
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
+          TARGET_IP: ${{ needs.provision.outputs.ip }}
+          TEXTILFLOW_IMAGE: ${{ needs.docker.outputs.image }}
+        run: |
+          test -n "$SSH_PRIVATE_KEY" && test -n "$TARGET_IP"
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/textilflow
+          for i in {1..30}; do ssh-keyscan -H "$TARGET_IP" >> ~/.ssh/known_hosts 2>/dev/null && break || sleep 10; done
+          test -s ~/.ssh/known_hosts
+          printf '[web]\n%s ansible_user=ubuntu ansible_ssh_private_key_file=~/.ssh/textilflow\n' "$TARGET_IP" > "$RUNNER_TEMP/inventory"
+          ansible-playbook -i "$RUNNER_TEMP/inventory" infrastructure/ansible/deploy.yml
+          echo "IP pública: http://$TARGET_IP" >> "$GITHUB_STEP_SUMMARY"
+          URL=''
+          for i in {1..12}; do
+            URL=$(ssh -i ~/.ssh/textilflow ubuntu@"$TARGET_IP" "sudo docker compose -f /opt/textilflow/compose.yml logs --no-color cloudflared" | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1 || true)
+            [ -n "$URL" ] && break
+            sleep 5
+          done
+          test -n "$URL" || { echo '::error::Cloudflare no generó una URL; revisar los logs del túnel.'; exit 1; }
+          echo "URL temporal Cloudflare: $URL" >> "$GITHUB_STEP_SUMMARY"
+  destroy:
+    needs: validate_request
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy' && inputs.confirm_destroy == 'DESTROY TEXTILFLOW'
+    runs-on: ubuntu-latest
+    environment: production-destroy
+    defaults:
+      run:
+        working-directory: infrastructure/terraform
+    env: *terraform_env
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+      - name: Preparar llave API y estado remoto
+        env:
+          OCI_KEY: ${{ secrets.OCI_API_PRIVATE_KEY }}
+        run: |
+          test -n "$STATE_BUCKET" && test -n "$STATE_ENDPOINT" && test -n "$OCI_KEY"
+          umask 077
+          printf '%s\n' "$OCI_KEY" > "$TF_VAR_private_key_path"
+          terraform init -input=false -backend-config="bucket=$STATE_BUCKET" -backend-config="key=textilflow/terraform.tfstate" -backend-config="region=$AWS_REGION" -backend-config="endpoints={s3=\"$STATE_ENDPOINT\"}" -backend-config="skip_credentials_validation=true" -backend-config="skip_region_validation=true" -backend-config="skip_requesting_account_id=true" -backend-config="skip_metadata_api_check=true" -backend-config="use_path_style=true" -backend-config="skip_s3_checksum=true"
+      - name: Destruir recursos administrados por Terraform
+        run: terraform destroy -input=false -auto-approve
