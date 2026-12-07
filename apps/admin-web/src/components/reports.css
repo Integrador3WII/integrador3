@@ -1,0 +1,16 @@
+.catalog-workspace.reports-workspace { gap: 1rem; padding: 0 .25rem .75rem; }
+.reports-workspace > * { flex-shrink: 0; }
+.reports-workspace .catalog-card { flex: none; }
+@media (min-width: 661px) {
+  .catalog-workspace.reports-workspace { overflow: auto; }
+}
+.reports-workspace .catalog-toolbar { margin: 0; }
+.reports-workspace [aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; }
+.reports-stats, .reports-breakdown { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
+.reports-stats article { display: grid; align-content: start; gap: .4rem; }
+.reports-stats strong { font-size: 1.45rem; }
+.reports-workspace h2 { font-size: 1.15rem; margin: .35rem 0; }
+.reports-workspace ul { padding: 0; margin: 0; list-style: none; }
+.reports-workspace li { display: flex; justify-content: space-between; gap: .75rem; padding: .25rem 0; }
+.print-action { align-self: center; }
+.reports-pages { justify-content: flex-end; }

@@ -1,0 +1,14 @@
+{
+  "id": "/taller/",
+  "name": "TextilFlow Taller",
+  "short_name": "Taller",
+  "lang": "es",
+  "start_url": "/taller/",
+  "scope": "/taller/",
+  "display": "standalone",
+  "background_color": "#f3f6f1",
+  "theme_color": "#123f36",
+  "icons": [
+    { "src": "/taller/textilflow.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

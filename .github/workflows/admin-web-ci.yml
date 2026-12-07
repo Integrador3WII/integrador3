@@ -1,19 +1,35 @@
 name: Admin web CI
 
 on:
+  workflow_call:
   pull_request:
     paths:
       - 'apps/admin-web/**'
+      - 'apps/client-web/**'
+      - 'apps/mobile/**'
+      - 'packages/shared/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'deploy/**'
+      - 'infrastructure/**'
+      - 'docs/CI-CD-TEXTILFLOW.md'
+      - 'docs/DOCKER-OCI-DEPLOYMENT.md'
+      - '.github/workflows/textilflow-docker-publish.yml'
+      - 'supabase/migrations/**'
+      - 'supabase/tests/**'
+      - 'cypress/**'
+      - 'cypress.config.*'
+      - 'cypress.*.config.mjs'
+      - 'qa/**'
+      - 'docs/qa/**'
+      - 'e2e/**'
       - 'package.json'
       - 'package-lock.json'
+      - '.gitignore'
       - '.github/workflows/admin-web-ci.yml'
   push:
-    branches: [main, develop]
-    paths:
-      - 'apps/admin-web/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/admin-web-ci.yml'
+    branches: [develop, main]
 
 jobs:
   validate:
@@ -27,10 +43,195 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+      - name: Prepare test results
+        run: mkdir -p test-results
       - name: Typecheck
         run: npm run typecheck:admin
       - name: Unit tests
-        run: npm run test:admin
+        run: npm --workspace apps/admin-web run test -- --reporter=default --reporter=junit --outputFile.junit=../../test-results/admin-unit.xml
+      - name: Isolated PostgreSQL contract tests
+        run: >-
+          node --test --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=junit --test-reporter-destination=test-results/database.xml
+          supabase/tests/catalog-inventory.test.mjs
+          supabase/tests/admin-order-metrics.test.mjs
+          supabase/tests/order-quote-workflows.test.mjs
+          supabase/tests/customer-personalization.test.mjs
+          supabase/tests/admin-order-reports.test.mjs
+          supabase/tests/materials-validation.test.mjs
+          supabase/tests/current-quality-workflow.test.mjs
+      - name: PostgreSQL concurrency integration
+        run: npm --workspace apps/admin-web run test:concurrency
       - name: Production build
         run: npm run build:admin
+      - name: Public storefront contract
+        run: npm --workspace apps/client-web run test:catalog
+      - name: Guest bulk quote flow
+        run: npm --workspace apps/client-web run test:unit -- --reporter=default --reporter=junit --outputFile.junit=../../test-results/client-unit.xml
+      - name: Portal builds
+        run: npm run build:portals
+      - name: QA traceability
+        run: npm run test:qa:trace
+      - name: Local RPC contracts
+        run: npm run test:qa:api
+      - name: Isolated performance smoke
+        run: npm run test:qa:perf
+      - name: Upload performance measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-performance-smoke
+          path: cypress/results/performance/report.json
+          if-no-files-found: ignore
+      - name: Upload unit and integration test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-unit-integration-results
+          path: test-results/
+          if-no-files-found: warn
+
+  cypress:
+    needs: validate
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Admin Web browser tests
+        run: npm run test:admin:e2e -- --config-file cypress.config.mjs --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/admin/junit-[hash].xml,toConsole=true"
+      - name: Customer and workshop browser tests
+        if: always()
+        run: npm run test:portals:e2e -- --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/portals/junit-[hash].xml,toConsole=true"
+      - name: Cypress HTTP contracts
+        if: always()
+        run: npm run test:qa:api:cypress -- --browser ${{ matrix.browser }} --reporter junit --reporter-options "mochaFile=cypress/results/api/junit-[hash].xml,toConsole=true"
+      - name: Upload Cypress evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-cypress-${{ matrix.browser }}
+          path: |
+            cypress/results/admin/
+            cypress/results/portals/
+            cypress/results/api/
+          if-no-files-found: warn
+
+  legacy-cypress:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Start servers and run existing portal E2E tests
+        shell: bash
+        env:
+          CYPRESS_BASE_URL: http://127.0.0.1:5174
+          CYPRESS_CLIENT_BASE_URL: http://127.0.0.1:5175
+        run: |
+          set -e
+          setsid npm run dev:e2e:admin > /tmp/textilflow-admin.log 2>&1 &
+          ADMIN_PID=$!
+          setsid npm run dev:e2e:client > /tmp/textilflow-client.log 2>&1 &
+          CLIENT_PID=$!
+          cleanup() {
+            kill -- "-$ADMIN_PID" 2>/dev/null || true
+            kill -- "-$CLIENT_PID" 2>/dev/null || true
+            wait "$ADMIN_PID" 2>/dev/null || true
+            wait "$CLIENT_PID" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          wait_for_server() {
+            local url="$1"
+            local pid="$2"
+            local log="$3"
+            for i in $(seq 1 30); do
+              if curl --fail --silent "$url" > /dev/null; then return 0; fi
+              if ! kill -0 "$pid" 2>/dev/null; then cat "$log"; return 1; fi
+              sleep 2
+            done
+            cat "$log"
+            return 1
+          }
+          wait_for_server "$CYPRESS_BASE_URL/" "$ADMIN_PID" /tmp/textilflow-admin.log
+          wait_for_server "$CYPRESS_CLIENT_BASE_URL/" "$CLIENT_PID" /tmp/textilflow-client.log
+          npm run e2e:admin -- --spec 'cypress/e2e/admin-dashboard.cy.js,cypress/e2e/customer-portal.cy.js,cypress/e2e/materials-production.cy.js'
+      - name: Upload existing Cypress evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: textilflow-legacy-cypress
+          path: |
+            cypress/videos/
+            cypress/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  docker-images:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build customer portal image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: cliente
+          load: true
+          tags: textilflow-cliente:ci
+      - name: Smoke-test customer image
+        run: |
+          set -euo pipefail
+          docker run -d --name textilflow-cliente-ci -p 127.0.0.1:8081:80 textilflow-cliente:ci
+          trap 'docker rm -f textilflow-cliente-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8081/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8081/health | grep -qx 'ok'
+          curl --fail --silent http://127.0.0.1:8081/ | grep -qi 'TextilFlow'
+          curl --fail --silent http://127.0.0.1:8081/cotizaciones/nueva | grep -qi 'TextilFlow'
+          docker exec textilflow-cliente-ci test ! -e /usr/share/nginx/html/taller
+          docker exec textilflow-cliente-ci test ! -e /usr/share/nginx/html/manifest.webmanifest
+      - name: Build admin portal image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: admin
+          load: true
+          tags: textilflow-admin:ci
+      - name: Smoke-test admin image
+        run: |
+          set -euo pipefail
+          docker run -d --name textilflow-admin-ci -p 127.0.0.1:8080:80 textilflow-admin:ci
+          trap 'docker rm -f textilflow-admin-ci >/dev/null 2>&1 || true' EXIT
+          for attempt in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:8080/health >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8080/health | grep -qx 'ok'
+          curl --fail --silent http://127.0.0.1:8080/ | grep -qi 'TextilFlow'
+          curl --fail --silent http://127.0.0.1:8080/pedidos/abiertos | grep -qi 'TextilFlow'
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/clientes
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/taller
+          docker exec textilflow-admin-ci test ! -e /usr/share/nginx/html/manifest.webmanifest

@@ -1,0 +1,19 @@
+services:
+  web:
+    image: "{{ portal_image }}"
+    ports:
+      - "80:80"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    network_mode: host
+    command: tunnel --no-autoupdate --url http://127.0.0.1:80
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
