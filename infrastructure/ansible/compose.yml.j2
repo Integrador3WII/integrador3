@@ -1,37 +1,19 @@
 services:
-  web_admin:
-    image: "{{ portal_admin_image }}"
+  web:
+    image: "{{ portal_image }}"
     ports:
-      - "127.0.0.1:8080:80"
+      - "80:80"
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
       interval: 15s
       timeout: 5s
       retries: 5
-  tunnel_admin:
+  cloudflared:
     image: cloudflare/cloudflared:latest
     network_mode: host
-    command: tunnel --no-autoupdate --url http://127.0.0.1:8080
+    command: tunnel --no-autoupdate --url http://127.0.0.1:80
     restart: unless-stopped
     depends_on:
-      web_admin:
-        condition: service_healthy
-  web_cliente:
-    image: "{{ portal_cliente_image }}"
-    ports:
-      - "127.0.0.1:8081:80"
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-  tunnel_cliente:
-    image: cloudflare/cloudflared:latest
-    network_mode: host
-    command: tunnel --no-autoupdate --url http://127.0.0.1:8081
-    restart: unless-stopped
-    depends_on:
-      web_cliente:
+      web:
         condition: service_healthy

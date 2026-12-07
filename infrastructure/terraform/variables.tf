@@ -28,12 +28,12 @@ variable "ssh_public_key" {
   description = "Llave pública dedicada para el acceso de Ansible."
   sensitive   = true
 }
-variable "bastion_client_cidr" {
+variable "ssh_ingress_cidr" {
   type        = string
-  description = "CIDR fijo del runner autorizado para crear sesiones OCI Bastion."
+  description = "CIDR real del runner de Ansible autorizado para SSH a ambas VM."
   validation {
-    condition     = can(cidrhost(var.bastion_client_cidr, 0))
-    error_message = "bastion_client_cidr debe ser un bloque CIDR válido."
+    condition     = can(cidrhost(var.ssh_ingress_cidr, 0)) && var.ssh_ingress_cidr != "0.0.0.0/0"
+    error_message = "ssh_ingress_cidr debe ser un bloque CIDR válido y no puede abrir SSH a Internet."
   }
 }
 variable "availability_domain_index" {
@@ -47,12 +47,12 @@ variable "availability_domain_index" {
 }
 variable "shape" {
   type        = string
-  description = "Forma OCI candidata para la VM de portales."
+  description = "Forma OCI candidata para cada VM de portales."
   default     = "VM.Standard.E4.Flex"
 }
 variable "ocpus" {
   type        = number
-  description = "Cantidad de OCPU de la VM de portales."
+  description = "Cantidad de OCPU por VM."
   default     = 1
   validation {
     condition     = var.ocpus >= 1 && var.ocpus <= 64 && floor(var.ocpus) == var.ocpus
@@ -61,7 +61,7 @@ variable "ocpus" {
 }
 variable "memory_gbs" {
   type        = number
-  description = "Memoria en GB de la VM de portales."
+  description = "Memoria en GB por VM."
   default     = 4
   validation {
     condition     = var.memory_gbs >= var.ocpus && var.memory_gbs <= var.ocpus * 64 && floor(var.memory_gbs) == var.memory_gbs
@@ -70,7 +70,7 @@ variable "memory_gbs" {
 }
 variable "boot_volume_size_gbs" {
   type        = number
-  description = "Tamaño del volumen de arranque de la VM, en GB."
+  description = "Tamaño del volumen de arranque de cada VM, en GB."
   default     = 60
   validation {
     condition     = var.boot_volume_size_gbs >= 50 && floor(var.boot_volume_size_gbs) == var.boot_volume_size_gbs
@@ -79,7 +79,7 @@ variable "boot_volume_size_gbs" {
 }
 variable "boot_volume_vpus_per_gb" {
   type        = number
-  description = "Rendimiento del volumen de arranque, en VPU por GB."
+  description = "Rendimiento del volumen de arranque de cada VM, en VPU por GB."
   default     = 10
   validation {
     condition     = var.boot_volume_vpus_per_gb >= 10 && var.boot_volume_vpus_per_gb <= 120 && var.boot_volume_vpus_per_gb % 10 == 0

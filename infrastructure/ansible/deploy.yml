@@ -1,15 +1,16 @@
 ---
-- name: Desplegar ambos portales TextilFlow en la VM privada
-  hosts: portal
+- name: Desplegar cada portal TextilFlow en su propia VM pública
+  hosts: clients:admins
   become: true
   gather_facts: false
   tasks:
-    - name: Validar las imágenes de los portales
+    - name: Validar la configuración del portal
       ansible.builtin.assert:
         that:
-          - portal_cliente_image is match('^[a-z0-9._-]+/textilflow-cliente:sha-[a-f0-9]{40}$')
-          - portal_admin_image is match('^[a-z0-9._-]+/textilflow-admin:sha-[a-f0-9]{40}$')
-          - app_dir == '/opt/textilflow'
+          - portal_name in ['cliente', 'admin']
+          - portal_image is match('^[a-z0-9._-]+/textilflow-(cliente|admin):sha-[a-f0-9]{40}$')
+          - app_dir == '/opt/textilflow-' ~ portal_name
+          - ssh_ingress_cidr is defined
 
     - name: Esperar SSH y cloud-init
       ansible.builtin.wait_for_connection:
@@ -47,13 +48,13 @@
       register: ufw_outgoing
       changed_when: "'Default outgoing policy changed' in ufw_outgoing.stdout"
 
-    - name: Permitir SSH solo desde la subnet privada dedicada a Bastion
+    - name: Permitir SSH solo desde el runner de Ansible
       ansible.builtin.command:
         argv:
           - ufw
           - allow
           - from
-          - 10.40.1.0/24
+          - "{{ ssh_ingress_cidr }}"
           - to
           - any
           - port
@@ -62,6 +63,11 @@
           - tcp
       register: ufw_ssh
       changed_when: "'Rule added' in ufw_ssh.stdout or 'Rules updated' in ufw_ssh.stdout"
+
+    - name: Permitir HTTP para servir el portal por IP pública
+      ansible.builtin.command: ufw allow 80/tcp
+      register: ufw_http
+      changed_when: "'Rule added' in ufw_http.stdout or 'Rules updated' in ufw_http.stdout"
 
     - name: Consultar el estado del firewall
       ansible.builtin.command: ufw status
@@ -73,42 +79,33 @@
       when: "'Status: inactive' in ufw_status.stdout"
       changed_when: true
 
-    - name: Crear el directorio de despliegue
+    - name: Crear el directorio de despliegue del portal
       ansible.builtin.file:
         path: "{{ app_dir }}"
         state: directory
         mode: '0755'
 
-    - name: Configurar los dos portales y sus Quick Tunnels
+    - name: Configurar el portal y su Quick Tunnel de Cloudflare
       ansible.builtin.template:
         src: compose.yml.j2
         dest: "{{ app_dir }}/compose.yml"
         mode: '0644'
 
-    - name: Descargar las imágenes
+    - name: Descargar la imagen del portal
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", pull]
       changed_when: true
 
-    - name: Iniciar los portales y sus túneles
+    - name: Iniciar el portal y su túnel
       ansible.builtin.command:
         argv: [docker, compose, -f, "{{ app_dir }}/compose.yml", up, -d, --remove-orphans, --wait]
       changed_when: true
 
-    - name: Comprobar la salud del portal de administración
+    - name: Comprobar el endpoint de salud HTTP del portal
       ansible.builtin.uri:
-        url: http://127.0.0.1:8080/health
+        url: http://127.0.0.1/health
         status_code: 200
-      register: admin_health
+      register: health
       retries: 12
       delay: 5
-      until: admin_health.status == 200
-
-    - name: Comprobar la salud del portal de clientes
-      ansible.builtin.uri:
-        url: http://127.0.0.1:8081/health
-        status_code: 200
-      register: cliente_health
-      retries: 12
-      delay: 5
-      until: cliente_health.status == 200
+      until: health.status == 200

@@ -1,13 +1,13 @@
 # Despliegue de los portales TextilFlow en OCI
 
-El despliegue usa dos imágenes Docker en una VM privada Ubuntu 24.04:
+El diseño usa dos VM públicas Ubuntu 24.04, cada una con una web, su propia IP pública y su propio Cloudflare Quick Tunnel:
 
-| Portal | Target Docker | Repositorio público Docker Hub | Puerto local de origen |
+| VM | Target Docker | Repositorio público Docker Hub | Acceso directo |
 | --- | --- | --- | --- |
-| Cliente | `cliente` | `<usuario>/textilflow-cliente:sha-<commit>` | `127.0.0.1:8081` |
-| Administración | `admin` | `<usuario>/textilflow-admin:sha-<commit>` | `127.0.0.1:8080` |
+| Cliente | `cliente` | `<usuario>/textilflow-cliente:sha-<commit>` | `http://IP_CLIENTE/` |
+| Administración | `admin` | `<usuario>/textilflow-admin:sha-<commit>` | `http://IP_ADMIN/` |
 
-Las imágenes runtime contienen solo el portal indicado. La app móvil/PWA de taller se conserva en el repositorio, pero no se construye ni despliega en la VM. Ambos portales usan el mismo `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; no incluir nunca `service_role` ni una clave secreta en el frontend.
+Las imágenes runtime contienen solo el portal indicado. La app móvil/PWA de taller se conserva en el repositorio, pero no se construye ni despliega. Ambos portales usan el mismo `VITE_SUPABASE_URL` y `VITE_SUPABASE_PUBLISHABLE_KEY`; no incluir nunca `service_role` ni una clave secreta en el frontend. No se requiere un segundo proyecto QA ni un usuario de prueba de Supabase para publicar.
 
 ## Prueba local
 
@@ -25,43 +25,46 @@ curl.exe http://localhost:8080/health
 curl.exe http://localhost:8081/health
 ```
 
-Nginx sirve cada build en `/` y devuelve el `index.html` para rutas SPA al recargar. Los assets inexistentes devuelven 404. La ruta `/health` responde `ok`.
+El Dockerfile ya tiene targets separados `cliente` y `admin`; cada uno copia únicamente su propio build al runtime Nginx. Nginx sirve cada build en `/`, devuelve el `index.html` para rutas SPA y expone `/health`. No fue necesario modificar el Dockerfile ni `deploy/nginx.conf` para separar los portales.
 
 ## Arquitectura y acceso
 
-Terraform prepara una VM `VM.Standard.E4.Flex`, candidata a 1 OCPU (2 vCPU x86), 4 GB de RAM y volumen de arranque de 60 GB a 10 VPU/GB. La VM no recibe IP pública. Una subnet privada dedicada aloja el endpoint de OCI Bastion y otra subnet privada aloja la VM; la regla de red y UFW permiten SSH a la VM solo desde la subnet de Bastion. NAT Gateway permite la salida necesaria para actualizaciones, Docker Hub y Cloudflare; Service Gateway ofrece la ruta a servicios OCI requerida por Bastion.
+Terraform configura `VM.Standard.E4.Flex` por VM, candidato a 1 OCPU (2 vCPU x86), 4 GB de memoria y volumen de arranque de 60 GB a 10 VPU/GB. El total sería 2 OCPU, 8 GB de memoria y 120 GB de almacenamiento. Cada VM usa una imagen Canonical Ubuntu 24.04 compatible con la forma seleccionada; OCI debe confirmar imagen, cuota y capacidad en `sa-santiago-1` al consultar la cuenta nueva.
 
-GitHub Actions crea una sesión temporal de SSH Port Forwarding de OCI Bastion y ejecuta Ansible a través del túnel. `OCI_BASTION_CLIENT_CIDR` debe ser el CIDR fijo del runner o de su salida de red, limitado al menor rango posible. No usar `0.0.0.0/0`. Los runners estándar hospedados por GitHub no garantizan una IP fija; hace falta un runner propio o una salida estática compatible.
+Terraform crea una VCN, Internet Gateway, tabla de rutas, subnet pública y lista de seguridad compartida por ambas instancias. Cada VM recibe una IPv4 pública. Las reglas permiten HTTP/80 desde Internet para acceso directo; SSH/22 solo desde `OCI_SSH_INGRESS_CIDR`. UFW replica la restricción SSH en ambas máquinas. No se crean OCI Bastion, NAT Gateway, Service Gateway ni Load Balancer.
 
-Ansible instala Docker, Compose y UFW. Los contenedores web solo enlazan en loopback (`127.0.0.1`); no se abren puertos web entrantes en OCI. Cada portal tiene un Cloudflare Quick Tunnel de salida independiente. No se necesita un dominio ni un token de Cloudflare, pero los hosts `trycloudflare.com` son temporales y pueden cambiar al reiniciar los túneles. No hay una IP pública de OCI para acceder a las páginas.
+Ansible se conecta directamente por SSH desde un runner Linux x64 propio con salida estática y etiqueta `textilflow-static-egress`. Su CIDR real debe establecerse como `OCI_SSH_INGRESS_CIDR`; no inventar ni abrirlo a `0.0.0.0/0`. Los runners estándar hospedados por GitHub no garantizan una IP fija. El runner necesita Python/pipx, Ansible, OpenSSH y conectividad HTTPS a OCI, Docker Hub y Cloudflare; no hace falta otra VM runner en OCI.
+
+Cada máquina ejecuta únicamente su imagen y servicio `cloudflared` independiente con Quick Tunnel. El workflow valida los endpoints `/health` y publica las IP y URL temporales de ambos portales en el resumen de Actions. Las URL `trycloudflare.com` pueden cambiar al reiniciar un túnel. HTTP por IP permanece disponible de forma independiente.
 
 ## Publicación y Supabase
 
-El workflow construye las imágenes `cliente` y `admin` para `linux/amd64` y `linux/arm64`, pero el plan de infraestructura selecciona E4 Flex x86. Crea los dos repositorios Docker Hub como públicos antes de permitir la publicación: la VM hace pull anónimo y no recibe credenciales de Docker Hub. Ambos builds usan el mismo proyecto Supabase y solo su clave publicable.
+El workflow construye las imágenes `cliente` y `admin` para `linux/amd64` y `linux/arm64`, aunque el shape configurado es x86. Los dos repositorios Docker Hub deben existir como públicos antes de permitir la publicación: las VM hacen pull anónimo y no reciben credenciales de Docker Hub. Ambos builds usan el mismo proyecto Supabase y solo su clave publicable. La publicación no depende de credenciales de cliente de solo lectura ni de un proyecto de QA.
 
 ## OCI, costo y estado de Terraform
 
-`sa-santiago-1` corresponde a Chile Central (Santiago). E4 Flex y Ubuntu 24.04 x86 son la combinación candidata configurada; su disponibilidad, cuota, capacidad y la imagen compatible deben confirmarse contra la cuenta nueva con autenticación. Un `plan` válido tampoco garantiza capacidad al crear la VM.
+`sa-santiago-1` corresponde a Chile Central (Santiago). E4 Flex y Ubuntu 24.04 x86 son la combinación candidata configurada; su disponibilidad, cuota, capacidad e imagen compatible deben confirmarse contra la cuenta nueva. Un `plan` válido tampoco garantiza capacidad al crear las VM.
 
-La infraestructura declarada contiene diez recursos OCI: una VCN, NAT Gateway, Service Gateway, tabla de rutas privada, dos listas de seguridad, dos subnets privadas, un Bastion y una VM. No crea Load Balancer, Internet Gateway, VM pública ni dirección IP pública. El bucket de estado existe fuera de Terraform; el backend usa `textilflow-tfstate-nueva` y la clave nueva `textilflow/private-portals/terraform.tfstate`. No reutilizar el estado anterior ni guardar `.tfstate` o planes en Git.
+Según la [lista pública de precios OCI](https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?currencyCode=USD), consultada el 3 de diciembre de 2026:
 
-No se obtuvo una tarifa verificable ni se ejecutó `terraform plan`; por ello no se afirma un costo total ni una disponibilidad. Para obtener una cotización reproducible en la [calculadora de costos OCI](https://www.oracle.com/cloud/costestimator.html), seleccionar:
+| Recurso | Por VM | Ambas VM |
+| --- | ---: | ---: |
+| Compute E4 Flex, 1 OCPU + 4 GB RAM, 730 h | US$22.63/mes (US$0.031/h mientras corre) | US$45.26/mes |
+| Block Volume, 60 GB, 10 VPU/GB | US$2.55/mes | US$5.10/mes |
+| Subtotal de compute + volúmenes | US$25.18/mes | US$50.36/mes |
 
-1. Región Chile Central (Santiago), `sa-santiago-1`.
-2. Compute: `VM.Standard.E4.Flex`, 1 OCPU y 4 GB de memoria, cantidad 1 y 730 horas/mes.
-3. Block Volume: un volumen de arranque de 60 GB con 10 VPU/GB.
-4. Añadir NAT Gateway y Bastion si están disponibles como conceptos de la calculadora; verificar su costo en la página de precios OCI si no aparecen.
-5. Incluir salida de datos de Internet, backups, impuestos y cualquier servicio adicional según el uso real.
-6. No incluir IP pública ni Load Balancer: esta arquitectura no los crea.
+El subtotal equivale a aproximadamente US$0.069 por hora para ambas VM si permanecen activas durante un mes de 730 horas; el almacenamiento se factura mensualmente aunque se detengan las instancias. No incluye dos IP públicas, tráfico saliente, backups, impuestos ni posibles diferencias de precio o descuentos de la cuenta. Añadir dos direcciones IPv4 públicas y confirmar el costo total en la [calculadora OCI](https://www.oracle.com/cloud/costestimator.html), eligiendo Chile Central (`sa-santiago-1`), dos E4 Flex (1 OCPU, 4 GB cada una), dos boot volumes de 60 GB con 10 VPU/GB y dos IP públicas.
 
-Los créditos promocionales de hasta aproximadamente US$300 dependen del saldo y vencimiento que muestre la consola. No se puede asegurar cuánto cubrirán sin la tarifa y el uso de salida. Al agotarse o vencer, los servicios de pago pueden generar cargos si la cuenta está actualizada con un método de pago; si sigue siendo una cuenta de prueba, Oracle puede suspender o reclamar recursos. Confirmar saldo, fecha y condiciones en OCI y no asumir que las VM se detendrán automáticamente.
+Unos US$300 de crédito cubrirían aproximadamente 5.9 meses del subtotal si se mantuvieran los recursos todo el mes, antes de IP, tráfico y otros cargos. La cobertura real depende del saldo vigente, vencimiento, elegibilidad y uso. Al agotarse o vencer, pueden generarse cargos según las condiciones y el método de pago de la cuenta; no se debe asumir que OCI detendrá automáticamente las VM.
 
-Antes de ejecutar el plan hacen falta credenciales API de la tenancy nueva y el valor real de `OCI_BASTION_CLIENT_CIDR`. La salida de Terraform informa tenancy, región, compartment, forma, memoria y almacenamiento para confirmar el destino y el dimensionamiento. El plan debe revisarse antes de permitir cualquier aplicación.
+El backend remoto usa el bucket privado `textilflow-tfstate-nueva` y la clave aislada `textilflow/two-public-portals/terraform.tfstate`; Terraform no crea el bucket. No reutilizar el estado anterior ni guardar `.tfstate` o planes en Git. La salida de Terraform informa tenancy, región, compartment, forma, memoria, almacenamiento y ambas IP para revisar el destino.
+
+No se ejecutó ni se generó un plan Terraform real: no hay credenciales de la tenancy nueva disponibles en este entorno y falta confirmar el CIDR real de salida del runner. Antes de aplicar, el plan debe revisarse para confirmar que crea ambas VM públicas, la imagen Ubuntu, la red y las reglas en la tenancy, región y compartment correctos.
 
 ## GitHub Actions y límites
 
 - Los PR y cada push a `develop` ejecutan CI sin despliegue.
-- El workflow de producción está preparado para validar, publicar las dos imágenes, planificar/aplicar Terraform y desplegar mediante Bastion cuando se active desde `main`. No se ejecutó durante esta preparación.
+- El workflow de producción está preparado para validar, publicar las dos imágenes, aplicar Terraform y desplegar mediante SSH/Ansible cuando se active desde `main`. No se ejecutó durante esta preparación.
 - `workflow_dispatch` ofrece la destrucción solo desde `main`, con confirmación `DESTROY TEXTILFLOW`; no se ejecutó.
 - Crear los entornos `production` y `production-destroy`; se recomienda exigir aprobación humana.
 - No se ejecutó `terraform plan`, `apply`, `destroy`, despliegue ni migración remota.
