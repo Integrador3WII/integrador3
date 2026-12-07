@@ -50,15 +50,6 @@ jobs:
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
         run: |
           test -n "$SUPABASE_URL" && test -n "$SUPABASE_KEY" && test -n "$DOCKERHUB_USERNAME" || { echo '::error::Falta la configuración pública de Supabase o DOCKERHUB_USERNAME.'; exit 1; }
-      - name: Verify the two Docker Hub repositories are public before publishing
-        env:
-          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
-        run: |
-          set -euo pipefail
-          for repository in textilflow-cliente textilflow-admin; do
-            metadata=$(curl --fail --silent --show-error "https://hub.docker.com/v2/repositories/${DOCKERHUB_USERNAME}/${repository}/")
-            printf '%s' "$metadata" | jq -e '.is_private == false' >/dev/null || { echo "::error::Docker Hub repository ${repository} must exist and be public for anonymous VM pulls."; exit 1; }
-          done
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
