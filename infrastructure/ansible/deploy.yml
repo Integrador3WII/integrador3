@@ -64,8 +64,9 @@
       register: ufw_ssh
       changed_when: "'Rule added' in ufw_ssh.stdout or 'Rules updated' in ufw_ssh.stdout"
 
-    - name: Permitir HTTP para servir el portal por IP pública
-      ansible.builtin.command: ufw allow 80/tcp
+    - name: Permitir los puertos web TCP 80 y 443
+      ansible.builtin.command: ufw allow {{ item }}/tcp
+      loop: [80, 443]
       register: ufw_http
       changed_when: "'Rule added' in ufw_http.stdout or 'Rules updated' in ufw_http.stdout"
 
